@@ -167,8 +167,7 @@ final class MapLibreOfflineMapProvider: MapProvider, @unchecked Sendable {
                 return packSum
             }
             if !packs.isEmpty,
-               let dbURL = MLNOfflineStorage.shared.databaseURL,
-               let size = (try? dbURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+               let size = (try? MLNOfflineStorage.shared.databaseURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
                 return Int64(size)
             }
             return 0
