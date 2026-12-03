@@ -67,7 +67,7 @@ struct PlaceDetailView: View {
                             atlas.toggleFavorite(for: place)
                         } label: {
                             Image(systemName: place.isFavorite ? "star.fill" : "star")
-                                .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.atlasInk)
+                                .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.atlasClay)
                         }
                         .accessibilityLabel(place.isFavorite ? "Remove from favorites" : "Mark as favorite")
 

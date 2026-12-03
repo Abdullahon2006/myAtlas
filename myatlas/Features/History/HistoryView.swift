@@ -158,6 +158,7 @@ struct HistoryView: View {
                 }
             }
         }
+        .scrollClipDisabled()
 
         if groupedByMonth.isEmpty {
             ContentUnavailableView(

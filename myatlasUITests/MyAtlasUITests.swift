@@ -74,10 +74,13 @@ final class MyAtlasUITests: XCTestCase {
             }
             if app.buttons["Finish"].exists {
                 app.buttons["Finish"].tap()
-                if app.navigationBars["Save walk"].waitForExistence(timeout: 2) {
+                let saveWalkBar = app.navigationBars["Save walk"]
+                if saveWalkBar.waitForExistence(timeout: 2) {
                     pause(0.7)
-                    if app.buttons["Resume"].exists {
-                        app.buttons["Resume"].tap()
+                    // The paused walk panel also has a "Resume" button, so tap the sheet's own.
+                    let resumeInSheet = saveWalkBar.buttons["Resume"]
+                    if resumeInSheet.exists {
+                        resumeInSheet.tap()
                         pause(0.5)
                     }
                 }

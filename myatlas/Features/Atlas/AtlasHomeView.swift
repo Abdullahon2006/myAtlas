@@ -271,7 +271,7 @@ struct AtlasHomeView: View {
                         .foregroundStyle(.secondary)
                     Text("\(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
                         .font(.figure)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 16)
@@ -359,6 +359,8 @@ struct AtlasHomeView: View {
             }
             .padding(.horizontal, 2)
         }
+        // Let chips run to the screen edge while scrolling instead of cutting off at the margin.
+        .scrollClipDisabled()
     }
 
     private func filterChip(
