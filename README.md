@@ -2,6 +2,26 @@
 
 myatlas is a private, offline-first personal atlas for remembering the places that matter. Download map regions before a trip, save places as you explore, and attach notes, photos, and voice messages without creating an account or sending your memories to a server.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-atlas-light.png" width="160" alt="Atlas tab with the map, category filters and the Save place button"><br>Atlas</td>
+    <td align="center"><img src="docs/screenshots/02-explore-light.png" width="160" alt="Atlas tab with the Explore panel showing offline regions and recent places"><br>Explore</td>
+    <td align="center"><img src="docs/screenshots/03-place-light.png" width="160" alt="Place detail with a map preview, coordinates, field note, photos and voice notes"><br>Place</td>
+    <td align="center"><img src="docs/screenshots/04-history-light.png" width="160" alt="History tab with totals and a month-by-month timeline of places"><br>History</td>
+    <td align="center"><img src="docs/screenshots/05-offline-light.png" width="160" alt="Offline tab with downloaded regions and regions available to download"><br>Offline</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/06-atlas-dark.png" width="160" alt="Atlas tab in dark mode"><br>Atlas, dark</td>
+    <td align="center"><img src="docs/screenshots/07-place-dark.png" width="160" alt="Place detail in dark mode"><br>Place, dark</td>
+    <td align="center"><img src="docs/screenshots/08-history-dark.png" width="160" alt="History tab in dark mode"><br>History, dark</td>
+  </tr>
+</table>
+
 ## MVP
 
 - SwiftUI app targeting iOS 17+
