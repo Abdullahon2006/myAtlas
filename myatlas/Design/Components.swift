@@ -71,63 +71,66 @@ struct SectionHeading: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .font(.sectionLabel)
-                .foregroundStyle(Color.atlasMoss)
+                .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .font(.rowSubtitle.weight(.semibold))
+                    .font(.rowSubtitle.weight(.medium))
                     .foregroundStyle(Color.atlasClay)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(.rect)
             } else if let actionTitle {
                 Text(actionTitle)
-                    .font(.rowSubtitle.weight(.semibold))
+                    .font(.rowSubtitle.weight(.medium))
                     .foregroundStyle(Color.atlasClay)
             }
         }
     }
 }
 
-/// Settings-inspired rounded icon tile with continuous corners that scales with Dynamic Type.
+/// Neutral rounded icon tile with continuous corners that scales with Dynamic Type.
+/// The glyph takes the secondary text color; color belongs to the map pins, not the chrome.
 struct IconTile: View {
     let systemImage: String
-    let color: Color
-    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = 32
-    var baseSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var scaledSize: CGFloat = 40
+    var baseSize: CGFloat = 40
 
     private var resolvedSize: CGFloat {
-        min(max(baseSize, scaledSize * (baseSize / 32)), 52)
+        min(max(baseSize, scaledSize * (baseSize / 40)), 56)
     }
 
-    init(systemImage: String, color: Color, size: CGFloat = 32) {
+    init(systemImage: String, size: CGFloat = 40) {
         self.systemImage = systemImage
-        self.color = color
         self.baseSize = size
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: resolvedSize * 0.24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Image(systemName: systemImage)
             .font(.symbol)
-            .foregroundStyle(.white)
+            .foregroundStyle(.secondary)
             .frame(width: resolvedSize, height: resolvedSize)
-            .background(color.gradient, in: shape)
+            .background(Color.atlasFieldFill, in: shape)
             .accessibilityHidden(true)
     }
 }
 
-/// Category pill combining symbol + text so meaning is never conveyed by color alone.
+/// Category label: a color dot that matches the map pin, plus the name, so meaning is never color alone.
 struct CategoryBadge: View {
     let category: PlaceCategory
 
     var body: some View {
-        Label(category.displayName, systemImage: category.systemImage)
-            .font(.badge)
-            .foregroundStyle(category.tintColor)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(category.tintColor.opacity(0.14), in: Capsule())
+        HStack(spacing: 6) {
+            Circle()
+                .fill(category.tintColor)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(category.displayName)
+                .font(.badge)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -172,30 +175,25 @@ struct StarRatingControl: View {
     }
 }
 
-/// Compact stat tile for History and Offline overview strips.
+/// Compact stat tile for History: a figure and its label, nothing else.
 struct StatTile: View {
     let title: String
     let value: String
-    let systemImage: String
-    let tint: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.symbolCompact)
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
             Text(value)
-                .font(.detailTitle)
-                .monospacedDigit()
+                .font(.statFigure)
                 .foregroundStyle(Color.atlasInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Text(title)
                 .font(.note)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .cardSurface(cornerRadius: 14)
+        .padding(16)
+        .cardSurface(cornerRadius: 16)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title): \(value)")
     }
@@ -221,7 +219,7 @@ struct AttachmentThumbnailView: View {
                     .overlay {
                         Image(systemName: "photo")
                             .font(.symbol)
-                            .foregroundStyle(Color.atlasMoss)
+                            .foregroundStyle(.secondary)
                     }
             }
         }
@@ -264,6 +262,6 @@ enum DistanceFormatting {
         if meters < 1000 {
             return "\(Int(max(0, meters).rounded())) m"
         }
-        return String(format: "%.2f km", meters / 1000.0)
+        return String(format: "%.1f km", meters / 1000.0)
     }
 }

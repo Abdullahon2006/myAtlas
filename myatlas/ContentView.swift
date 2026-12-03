@@ -27,7 +27,7 @@ struct ContentView: View {
         TabView(selection: $selectedTab) {
             AtlasHomeView(selectedTab: $selectedTab, focusedRoute: $focusedRoute, focusedRegion: $focusedRegion)
                 .tabItem {
-                    Label("Atlas", systemImage: "map.fill")
+                    Label("Atlas", systemImage: "map")
                 }
                 .tag(AtlasTab.atlas)
 
@@ -39,7 +39,7 @@ struct ContentView: View {
 
             OfflineVaultView(selectedTab: $selectedTab, focusedRegion: $focusedRegion)
                 .tabItem {
-                    Label("Offline", systemImage: "arrow.down.circle.fill")
+                    Label("Offline", systemImage: "arrow.down.circle")
                 }
                 .tag(AtlasTab.offline)
         }
@@ -50,13 +50,13 @@ struct ContentView: View {
                 isShowingRecoveryAlert = true
             }
         }
-        .alert("Atlas Data Notice", isPresented: $isShowingRecoveryAlert) {
+        .alert("Atlas data notice", isPresented: $isShowingRecoveryAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(atlas.recoveryWarning ?? "")
         }
         .alert(
-            "Unable to Complete Action",
+            "Couldn't finish that",
             isPresented: Binding(
                 get: { atlas.bannerErrorMessage != nil },
                 set: { if !$0 { atlas.bannerErrorMessage = nil } }

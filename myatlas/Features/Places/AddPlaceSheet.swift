@@ -69,8 +69,9 @@ struct AddPlaceSheet: View {
                 voiceSection
                 saveSection
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Save Place")
+            .navigationTitle("Save place")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(voiceService.isRecording || isSaving || hasUnsavedChanges)
             .toolbar {
@@ -94,13 +95,13 @@ struct AddPlaceSheet: View {
                 }
             }
             .confirmationDialog("Discard this place?", isPresented: $isShowingDiscardConfirm, titleVisibility: .visible) {
-                Button("Discard Draft", role: .destructive) {
+                Button("Discard draft", role: .destructive) {
                     cleanupTempMedia()
                     dismiss()
                 }
-                Button("Keep Editing", role: .cancel) {}
+                Button("Keep editing", role: .cancel) {}
             } message: {
-                Text("Your typed notes, selected photos, and recorded voice note will be discarded.")
+                Text("Your note, photos and voice note will be discarded.")
             }
             .sheet(isPresented: $isShowingCamera) {
                 CameraCaptureView { image in
@@ -136,11 +137,11 @@ struct AddPlaceSheet: View {
             ) { tapped in
                 applyCoordinate(tapped, fillSubtitleIfEmpty: true)
             }
-            .frame(height: 170)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+            .frame(height: 168)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
 
-            AdaptiveStack(spacing: 10) {
+            AdaptiveStack(spacing: 8) {
                 Button {
                     Task {
                         if let coord = await locationService.requestCurrentCoordinate() {
@@ -149,7 +150,7 @@ struct AddPlaceSheet: View {
                     }
                 } label: {
                     Label(
-                        locationService.isRequestingLocation ? "Locating…" : "Use My Location",
+                        locationService.isRequestingLocation ? "Locating…" : "Use my location",
                         systemImage: "location.fill"
                     )
                     .frame(minHeight: 44)
@@ -171,7 +172,7 @@ struct AddPlaceSheet: View {
             }
 
             HStack {
-                TextField("Search city, landmark, or address", text: $searchQuery)
+                TextField("Search a place or address", text: $searchQuery)
                     .textInputAutocapitalization(.words)
                     .submitLabel(.search)
                     .onSubmit {
@@ -216,7 +217,7 @@ struct AddPlaceSheet: View {
                 }
             }
 
-            DisclosureGroup("Manual Coordinates", isExpanded: $showManualCoordinates) {
+            DisclosureGroup("Enter coordinates", isExpanded: $showManualCoordinates) {
                 HStack {
                     Text("Latitude")
                     Spacer()
@@ -243,13 +244,13 @@ struct AddPlaceSheet: View {
         } header: {
             Text("Location")
         } footer: {
-            Text("Tap the map to move the pin, use GPS, or enter coordinates offline.")
+            Text("Tap the map to move the pin, use GPS, or enter coordinates offline")
         }
     }
 
     private var detailsSection: some View {
-        Section("Place Details") {
-            TextField("Place name (e.g. Miradouro)", text: $name)
+        Section("Details") {
+            TextField("Place name", text: $name)
                 .textInputAutocapitalization(.words)
             TextField("City or region", text: $subtitle)
                 .textInputAutocapitalization(.words)
@@ -262,7 +263,7 @@ struct AddPlaceSheet: View {
             }
 
             Toggle(isOn: $isFavorite) {
-                Label("Favorite Place", systemImage: isFavorite ? "star.fill" : "star")
+                Label("Favorite", systemImage: isFavorite ? "star.fill" : "star")
             }
             .tint(Color.atlasAmber)
 
@@ -273,7 +274,7 @@ struct AddPlaceSheet: View {
     }
 
     private var memorySection: some View {
-        Section("Memory Note") {
+        Section("Note") {
             TextField("What do you want to remember about this place?", text: $note, axis: .vertical)
                 .lineLimit(3...8)
         }
@@ -283,7 +284,7 @@ struct AddPlaceSheet: View {
         Section("Photos") {
             PhotosPicker(selection: $selectedPhotoItems, maxSelectionCount: 8, matching: .images) {
                 Label(
-                    draftPhotos.isEmpty ? "Choose Photos" : "Add More Photos (\(draftPhotos.count))",
+                    draftPhotos.isEmpty ? "Choose photos" : "Add more photos (\(draftPhotos.count))",
                     systemImage: "photo.on.rectangle.angled"
                 )
             }
@@ -295,14 +296,14 @@ struct AddPlaceSheet: View {
                 Button {
                     isShowingCamera = true
                 } label: {
-                    Label("Take Photo", systemImage: "camera")
+                    Label("Take photo", systemImage: "camera")
                 }
             }
 
             if isLoadingPhotos {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ProgressView()
-                    Text("Preparing selected photos…")
+                    Text("Preparing photos…")
                         .font(.note)
                         .foregroundStyle(.secondary)
                 }
@@ -310,7 +311,7 @@ struct AddPlaceSheet: View {
 
             if !draftPhotos.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         ForEach(Array(draftPhotos.enumerated()), id: \.element.id) { index, draft in
                             ZStack(alignment: .topTrailing) {
                                 Group {
@@ -323,7 +324,7 @@ struct AddPlaceSheet: View {
                                     }
                                 }
                                 .frame(width: 88, height: 88)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .accessibilityLabel("Attached photo \(index + 1)")
 
                                 Button {
@@ -349,21 +350,21 @@ struct AddPlaceSheet: View {
     private var voiceSection: some View {
         Section("Voice Note") {
             if voiceService.isRecording {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     AdaptiveStack {
                         Label("Recording", systemImage: "waveform")
                             .foregroundStyle(Color.atlasClay)
                             .font(.rowTitle)
                         Spacer()
                         Text(VoiceRecorderService.formattedDuration(voiceService.recordingDuration))
-                            .font(.coordinate)
+                            .font(.figure)
                     }
 
                     WaveformBarStrip(samples: voiceService.meterSamples, tint: Color.atlasClay)
                         .frame(height: 28)
 
                     AdaptiveStack(spacing: 12) {
-                        Button("Stop & Attach") {
+                        Button("Stop and attach") {
                             if let result = voiceService.stopRecording() {
                                 if let previous = recordedVoiceURL {
                                     try? FileManager.default.removeItem(at: previous)
@@ -384,14 +385,14 @@ struct AddPlaceSheet: View {
                     }
                 }
             } else if let recordedVoiceURL {
-                AdaptiveStack(spacing: 10) {
+                AdaptiveStack(spacing: 8) {
                     Button {
                         voiceService.togglePlayback(url: recordedVoiceURL, attachmentID: Self.draftVoiceID)
                     } label: {
                         Label(
                             voiceService.playingAttachmentID == Self.draftVoiceID && voiceService.isPlaying
-                                ? "Pause Voice Note (\(VoiceRecorderService.formattedDuration(recordedVoiceDuration)))"
-                                : "Play Voice Note (\(VoiceRecorderService.formattedDuration(recordedVoiceDuration)))",
+                                ? "Pause voice note · \(VoiceRecorderService.formattedDuration(recordedVoiceDuration))"
+                                : "Play voice note · \(VoiceRecorderService.formattedDuration(recordedVoiceDuration))",
                             systemImage: voiceService.playingAttachmentID == Self.draftVoiceID && voiceService.isPlaying
                                 ? "pause.circle.fill"
                                 : "play.circle.fill"
@@ -420,7 +421,7 @@ struct AddPlaceSheet: View {
                         _ = await voiceService.startRecording()
                     }
                 } label: {
-                    Label("Record Voice Note", systemImage: "mic.fill")
+                    Label("Record voice note", systemImage: "mic")
                         .frame(minHeight: 44)
                 }
             }
@@ -443,7 +444,7 @@ struct AddPlaceSheet: View {
                     if isSaving {
                         ProgressView()
                     } else {
-                        Text("Save Place")
+                        Text("Save place")
                             .font(.buttonLabel)
                     }
                     Spacer()
@@ -503,7 +504,7 @@ struct AddPlaceSheet: View {
             let offlineMatches = localOfflineSuggestions(matching: searchQuery)
             if !offlineMatches.isEmpty {
                 searchSuggestions = offlineMatches
-                searchNotice = "Showing offline matches in your atlas & catalog."
+                searchNotice = "Offline matches from your atlas and the region list"
                 return
             }
         }
@@ -567,7 +568,7 @@ struct AddPlaceSheet: View {
                 matches.append(
                     PlaceSearchSuggestion(
                         name: catalogRegion.name,
-                        subtitle: "\(catalogRegion.countryCode) · Catalog Region",
+                        subtitle: "\(catalogRegion.countryCode) · Region",
                         coordinate: Coordinate(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude)
                     )
                 )

@@ -255,11 +255,11 @@ public enum PlaceCategory: String, Codable, CaseIterable, Identifiable, Sendable
         switch self {
         case .viewpoint: "Viewpoint"
         case .food: "Food & Café"
-        case .nature: "Nature & Trail"
+        case .nature: "Nature & trail"
         case .culture: "Culture"
         case .stay: "Stay"
-        case .gem: "Hidden Gem"
-        case .note: "Field Note"
+        case .gem: "Hidden gem"
+        case .note: "Field note"
         }
     }
 
@@ -270,7 +270,7 @@ public enum PlaceCategory: String, Codable, CaseIterable, Identifiable, Sendable
         case .nature: "leaf.fill"
         case .culture: "building.columns.fill"
         case .stay: "bed.double.fill"
-        case .gem: "sparkles"
+        case .gem: "diamond.fill"
         case .note: "mappin.and.ellipse"
         }
     }

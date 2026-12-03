@@ -46,7 +46,7 @@ struct PlaceDetailView: View {
         Group {
             if let place {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 24) {
                         headerMapCard(place: place)
                         noteCard(place: place)
                         photosSection(place: place)
@@ -69,30 +69,30 @@ struct PlaceDetailView: View {
                             Image(systemName: place.isFavorite ? "star.fill" : "star")
                                 .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.atlasInk)
                         }
-                        .accessibilityLabel(place.isFavorite ? "Remove from Favorites" : "Mark as Favorite")
+                        .accessibilityLabel(place.isFavorite ? "Remove from favorites" : "Mark as favorite")
 
                         Button {
                             sharePlaceMarkdown(place)
                         } label: {
                             Image(systemName: "square.and.arrow.up")
                         }
-                        .accessibilityLabel("Share Place Memory")
+                        .accessibilityLabel("Share place")
 
                         Menu {
                             Button {
                                 isShowingEditSheet = true
                             } label: {
-                                Label("Edit Place", systemImage: "pencil")
+                                Label("Edit place", systemImage: "pencil")
                             }
                             Button(role: .destructive) {
                                 isShowingDeleteConfirmation = true
                             } label: {
-                                Label("Delete Place", systemImage: "trash")
+                                Label("Delete place", systemImage: "trash")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
-                        .accessibilityLabel("More Place Actions")
+                        .accessibilityLabel("More actions")
                     }
                 }
                 .sheet(isPresented: $isShowingEditSheet) {
@@ -129,7 +129,7 @@ struct PlaceDetailView: View {
                     isPresented: $isShowingDeleteConfirmation,
                     titleVisibility: .visible
                 ) {
-                    Button("Delete Place & Attachments", role: .destructive) {
+                    Button("Delete place and media", role: .destructive) {
                         voiceService.cancelRecording()
                         voiceService.stopPlayback()
                         atlas.delete(place: place)
@@ -140,14 +140,14 @@ struct PlaceDetailView: View {
                     Text("This permanently removes the place, its journal entries, photos, and voice notes from this device.")
                 }
                 .confirmationDialog(
-                    "Delete Attachment?",
+                    "Delete attachment?",
                     isPresented: Binding(
                         get: { attachmentToDelete != nil },
                         set: { if !$0 { attachmentToDelete = nil } }
                     ),
                     titleVisibility: .visible
                 ) {
-                    Button("Delete Attachment", role: .destructive) {
+                    Button("Delete attachment", role: .destructive) {
                         if let attachmentToDelete {
                             if voiceService.playingAttachmentID == attachmentToDelete.id {
                                 voiceService.stopPlayback()
@@ -163,14 +163,14 @@ struct PlaceDetailView: View {
                     Text("This permanently removes the media file from this device.")
                 }
                 .confirmationDialog(
-                    "Delete Journal Entry?",
+                    "Delete journal entry?",
                     isPresented: Binding(
                         get: { entryToDelete != nil },
                         set: { if !$0 { entryToDelete = nil } }
                     ),
                     titleVisibility: .visible
                 ) {
-                    Button("Delete Entry", role: .destructive) {
+                    Button("Delete entry", role: .destructive) {
                         if let entryToDelete {
                             atlas.delete(entry: entryToDelete)
                         }
@@ -183,7 +183,7 @@ struct PlaceDetailView: View {
                     Text("This permanently deletes this journal entry.")
                 }
             } else {
-                ContentUnavailableView("Place Removed", systemImage: "mappin.slash")
+                ContentUnavailableView("Place removed", systemImage: "mappin.slash")
             }
         }
         .onDisappear {
@@ -195,22 +195,29 @@ struct PlaceDetailView: View {
     // MARK: - Subviews
 
     private func headerMapCard(place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             MapLibreMiniMapView(
                 coordinate: place.coordinate,
                 category: place.category,
                 zoomLevel: 14.0
             )
-            .frame(height: 190)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(height: 192)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             VStack(alignment: .leading, spacing: 8) {
                 AdaptiveStack(spacing: 8) {
                     CategoryBadge(category: place.category)
                     if let rating = place.rating, rating > 0 {
-                        Label("\(rating)/5", systemImage: "star.fill")
-                            .font(.badge)
-                            .foregroundStyle(Color.atlasAmber)
+                        HStack(spacing: 4) {
+                            Image(systemName: "star.fill")
+                                .font(.symbolCompact)
+                                .foregroundStyle(Color.atlasAmber)
+                            Text("\(rating)/5")
+                                .font(.figure)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Rated \(rating) out of 5")
                     }
                     Spacer()
                     Text(place.visitedAt, format: .dateTime.month(.abbreviated).day().year())
@@ -235,44 +242,45 @@ struct PlaceDetailView: View {
                     }
                 } label: {
                     Label(
-                        copiedCoordinates ? "Copied \(place.coordinate.formattedString)" : place.coordinate.formattedString,
+                        copiedCoordinates ? "Copied" : place.coordinate.formattedString,
                         systemImage: copiedCoordinates ? "checkmark" : "doc.on.doc"
                     )
                     .font(.coordinate)
-                    .foregroundStyle(Color.atlasMoss)
+                    .foregroundStyle(.secondary)
                     .frame(minHeight: 44)
                 }
                 .accessibilityLabel("Copy coordinates \(place.coordinate.formattedString)")
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
         }
-        .padding(12)
-        .cardSurface(cornerRadius: 18)
+        .padding(8)
+        .cardSurface(cornerRadius: 20)
     }
 
     @ViewBuilder
     private func noteCard(place: Place) -> some View {
         if let note = place.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Field Note", actionTitle: "Edit") {
+                SectionHeading(title: "Field note", actionTitle: "Edit") {
                     isShowingEditSheet = true
                 }
                 Text(note)
                     .font(.bodyText)
                     .foregroundStyle(Color.atlasInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .cardSurface(cornerRadius: 14)
+                    .padding(16)
+                    .cardSurface(cornerRadius: 16)
             }
         }
     }
 
     private func photosSection(place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             AdaptiveStack {
                 Text("Photos (\(photoAttachments.count))")
                     .font(.sectionLabel)
-                    .foregroundStyle(Color.atlasMoss)
+                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 HStack(spacing: 12) {
@@ -281,14 +289,14 @@ struct PlaceDetailView: View {
                             isShowingCamera = true
                         } label: {
                             Label("Camera", systemImage: "camera")
-                                .font(.rowSubtitle.weight(.semibold))
+                                .font(.rowSubtitle.weight(.medium))
                                 .foregroundStyle(Color.atlasClay)
                                 .frame(minHeight: 44)
                         }
                     }
                     PhotosPicker(selection: $pickedPhotoItems, maxSelectionCount: 6, matching: .images) {
                         Label("Add", systemImage: "plus")
-                            .font(.rowSubtitle.weight(.semibold))
+                            .font(.rowSubtitle.weight(.medium))
                             .foregroundStyle(Color.atlasClay)
                             .frame(minHeight: 44)
                     }
@@ -317,14 +325,14 @@ struct PlaceDetailView: View {
             }
 
             if photoAttachments.isEmpty && !isLoadingPhotos {
-                Text("Tap Add to attach photos from your library or camera.")
+                Text("Add photos from your library or camera")
                     .font(.rowSubtitle)
                     .foregroundStyle(.secondary)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardSurface(cornerRadius: 14)
+                    .cardSurface(cornerRadius: 16)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
                     ForEach(photoAttachments) { attachment in
                         Button {
                             selectedPhotoAttachment = attachment
@@ -351,16 +359,16 @@ struct PlaceDetailView: View {
     }
 
     private func voiceNotesSection(place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             AdaptiveStack {
-                Text("Voice Notes (\(voiceAttachments.count))")
+                Text("Voice notes (\(voiceAttachments.count))")
                     .font(.sectionLabel)
-                    .foregroundStyle(Color.atlasMoss)
+                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if voiceService.isRecording {
                     HStack(spacing: 12) {
-                        Button("Stop & Save") {
+                        Button("Stop and save") {
                             if let result = voiceService.stopRecording() {
                                 Task {
                                     await atlas.addVoiceNote(from: result.url, duration: result.duration, to: place.id)
@@ -368,7 +376,7 @@ struct PlaceDetailView: View {
                                 }
                             }
                         }
-                        .font(.rowSubtitle.weight(.semibold))
+                        .font(.rowSubtitle.weight(.medium))
                         .foregroundStyle(Color.atlasClay)
                         .frame(minHeight: 44)
 
@@ -382,8 +390,8 @@ struct PlaceDetailView: View {
                     Button {
                         Task { _ = await voiceService.startRecording() }
                     } label: {
-                        Label("Record", systemImage: "mic.fill")
-                            .font(.rowSubtitle.weight(.semibold))
+                        Label("Record", systemImage: "mic")
+                            .font(.rowSubtitle.weight(.medium))
                             .foregroundStyle(Color.atlasClay)
                             .frame(minHeight: 44)
                     }
@@ -393,18 +401,18 @@ struct PlaceDetailView: View {
             if voiceService.isRecording {
                 VStack(alignment: .leading, spacing: 8) {
                     AdaptiveStack {
-                        Label("Recording voice note…", systemImage: "waveform")
+                        Label("Recording", systemImage: "waveform")
                             .font(.rowTitle)
                             .foregroundStyle(Color.atlasClay)
                         Spacer()
                         Text(VoiceRecorderService.formattedDuration(voiceService.recordingDuration))
-                            .font(.coordinate)
+                            .font(.figure)
                     }
                     WaveformBarStrip(samples: voiceService.meterSamples, tint: Color.atlasClay)
                         .frame(height: 24)
                 }
-                .padding(14)
-                .cardSurface(cornerRadius: 14)
+                .padding(16)
+                .cardSurface(cornerRadius: 16)
             }
 
             if let voiceError = voiceService.errorMessage {
@@ -414,12 +422,12 @@ struct PlaceDetailView: View {
             }
 
             if voiceAttachments.isEmpty && !voiceService.isRecording {
-                Text("Tap Record to capture ambient sound or spoken reflections offline.")
+                Text("Record a sound or a spoken note, even offline")
                     .font(.rowSubtitle)
                     .foregroundStyle(.secondary)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardSurface(cornerRadius: 14)
+                    .cardSurface(cornerRadius: 16)
             } else {
                 ForEach(voiceAttachments) { attachment in
                     VoiceAttachmentRow(attachment: attachment) {
@@ -431,18 +439,18 @@ struct PlaceDetailView: View {
     }
 
     private func journalEntriesSection(place: Place) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(title: "Journal Entries (\(journalEntries.count))", actionTitle: "Add Entry") {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeading(title: "Journal entries (\(journalEntries.count))", actionTitle: "Add entry") {
                 isShowingAddEntrySheet = true
             }
 
             if journalEntries.isEmpty {
-                Text("Tap Add Entry to build a dated travelogue for this spot.")
+                Text("Add an entry to keep a dated log of this place")
                     .font(.rowSubtitle)
                     .foregroundStyle(.secondary)
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardSurface(cornerRadius: 14)
+                    .cardSurface(cornerRadius: 16)
             } else {
                 ForEach(journalEntries) { entry in
                     VStack(alignment: .leading, spacing: 8) {
@@ -461,12 +469,12 @@ struct PlaceDetailView: View {
                                 Button {
                                     editingEntry = entry
                                 } label: {
-                                    Label("Edit Entry", systemImage: "pencil")
+                                    Label("Edit entry", systemImage: "pencil")
                                 }
                                 Button(role: .destructive) {
                                     entryToDelete = entry
                                 } label: {
-                                    Label("Delete Entry", systemImage: "trash")
+                                    Label("Delete entry", systemImage: "trash")
                                 }
                             } label: {
                                 Image(systemName: "ellipsis")
@@ -480,25 +488,25 @@ struct PlaceDetailView: View {
                             .font(.bodyText)
                             .foregroundStyle(Color.atlasInk)
                     }
-                    .padding(14)
+                    .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardSurface(cornerRadius: 14)
+                    .cardSurface(cornerRadius: 16)
                     .contextMenu {
                         Button {
                             editingEntry = entry
                         } label: {
-                            Label("Edit Entry", systemImage: "pencil")
+                            Label("Edit entry", systemImage: "pencil")
                         }
                         Button(role: .destructive) {
                             entryToDelete = entry
                         } label: {
-                            Label("Delete Entry", systemImage: "trash")
+                            Label("Delete entry", systemImage: "trash")
                         }
                     }
-                    .accessibilityAction(named: "Edit Entry") {
+                    .accessibilityAction(named: "Edit entry") {
                         editingEntry = entry
                     }
-                    .accessibilityAction(named: "Delete Entry") {
+                    .accessibilityAction(named: "Delete entry") {
                         entryToDelete = entry
                     }
                 }
@@ -559,7 +567,7 @@ private struct VoiceAttachmentRow: View {
                         .tint(Color.atlasClay)
                 }
                 Text(VoiceRecorderService.formattedDuration(attachment.durationSeconds ?? 0))
-                    .font(.coordinate)
+                    .font(.figure)
                     .foregroundStyle(.secondary)
             }
 
@@ -574,7 +582,7 @@ private struct VoiceAttachmentRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .cardSurface(cornerRadius: 14)
+        .cardSurface(cornerRadius: 16)
     }
 }
 
@@ -654,7 +662,7 @@ private struct EditPlaceSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Location (Tap map to adjust pin)") {
+                Section {
                     MapLibreMiniMapView(
                         coordinate: Coordinate(latitude: latitude, longitude: longitude),
                         category: category,
@@ -663,12 +671,16 @@ private struct EditPlaceSheet: View {
                         latitude = min(90, max(-90, coord.latitude))
                         longitude = min(180, max(-180, coord.longitude))
                     }
-                    .frame(height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .frame(height: 152)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                } header: {
+                    Text("Location")
+                } footer: {
+                    Text("Tap the map to move the pin")
                 }
 
-                Section("Place Details") {
+                Section("Details") {
                     TextField("Name", text: $name)
                     TextField("City or region", text: $subtitle)
                     Picker("Category", selection: $category) {
@@ -682,13 +694,14 @@ private struct EditPlaceSheet: View {
                     StarRatingControl(rating: $rating)
                 }
 
-                Section("Memory Note") {
+                Section("Note") {
                     TextField("Note", text: $note, axis: .vertical)
                         .lineLimit(3...8)
                 }
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Edit Place")
+            .navigationTitle("Edit place")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -745,8 +758,9 @@ private struct JournalEntryEditorSheet: View {
                         .lineLimit(4...10)
                 }
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(existingEntry == nil ? "New Journal Entry" : "Edit Entry")
+            .navigationTitle(existingEntry == nil ? "New entry" : "Edit entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

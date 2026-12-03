@@ -41,10 +41,10 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    Text("A quiet record of where life took you.")
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    Text("A quiet record of where life took you")
                         .font(.rowSubtitle)
-                        .foregroundStyle(Color.atlasMoss)
+                        .foregroundStyle(.secondary)
 
                     statsStrip
 
@@ -62,13 +62,13 @@ struct HistoryView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.atlasCanvas.ignoresSafeArea())
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $searchText, prompt: "Search places, notes, or entries")
+            .searchable(text: $searchText, prompt: "Search")
             .sheet(item: $editingRoute) { route in
                 EditRouteSheet(route: route)
             }
@@ -83,7 +83,7 @@ struct HistoryView: View {
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Delete Route", role: .destructive) {
+                Button("Delete route", role: .destructive) {
                     if let routeToDelete {
                         atlas.delete(route: routeToDelete)
                     }
@@ -93,7 +93,7 @@ struct HistoryView: View {
                     routeToDelete = nil
                 }
             } message: {
-                Text("This permanently removes the recorded GPS track from your device.")
+                Text("This permanently removes the GPS track from this device.")
             }
         }
     }
@@ -102,25 +102,10 @@ struct HistoryView: View {
 
     private var statsStrip: some View {
         let stats = atlas.summaryStats
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 10)], spacing: 10) {
-            StatTile(
-                title: "Places",
-                value: "\(stats.totalPlaces)",
-                systemImage: "mappin.and.ellipse",
-                tint: Color.atlasClay
-            )
-            StatTile(
-                title: "Favorites",
-                value: "\(stats.favoritePlaces)",
-                systemImage: "star.fill",
-                tint: Color.atlasAmber
-            )
-            StatTile(
-                title: "Walked",
-                value: DistanceFormatting.string(forMeters: stats.totalRouteDistanceMeters),
-                systemImage: "figure.walk",
-                tint: Color.atlasMoss
-            )
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+            StatTile(title: "Places", value: "\(stats.totalPlaces)")
+            StatTile(title: "Favorites", value: "\(stats.favoritePlaces)")
+            StatTile(title: "Walked", value: DistanceFormatting.string(forMeters: stats.totalRouteDistanceMeters))
         }
     }
 
@@ -140,7 +125,7 @@ struct HistoryView: View {
                             .lineLimit(1)
                             .foregroundStyle(selectedFilter == filter ? Color.atlasSelectedForeground : Color.atlasInk)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, 8)
                             .background(selectedFilter == filter ? Color.atlasSelectedBackground : Color.atlasSurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: selectedFilter == filter ? 0 : 1))
                             .frame(minHeight: 44)
@@ -151,7 +136,7 @@ struct HistoryView: View {
                 }
 
                 Menu {
-                    Button("All Categories") { selectedCategory = nil }
+                    Button("All categories") { selectedCategory = nil }
                     Divider()
                     ForEach(PlaceCategory.allCases) { category in
                         Button {
@@ -161,22 +146,23 @@ struct HistoryView: View {
                         }
                     }
                 } label: {
-                    Label(selectedCategory?.displayName ?? "Category", systemImage: "line.3.horizontal.decrease.circle")
+                    Label(selectedCategory?.displayName ?? "Category", systemImage: "line.3.horizontal.decrease")
                         .font(.badge)
-                        .foregroundStyle(selectedCategory == nil ? Color.atlasInk : .white)
+                        .lineLimit(1)
+                        .foregroundStyle(selectedCategory == nil ? Color.atlasInk : Color.atlasSelectedForeground)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .frame(minHeight: 44)
-                        .background(selectedCategory == nil ? Color.atlasSurface : Color.atlasMossButton, in: Capsule())
+                        .background(selectedCategory == nil ? Color.atlasSurface : Color.atlasSelectedBackground, in: Capsule())
                         .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: selectedCategory == nil ? 1 : 0))
+                        .frame(minHeight: 44)
                 }
             }
         }
 
         if groupedByMonth.isEmpty {
             ContentUnavailableView(
-                searchText.isEmpty ? "No places recorded" : "No matching places",
-                systemImage: "figure.walk.motion",
+                searchText.isEmpty ? "No places yet" : "No matching places",
+                systemImage: "map",
                 description: Text(
                     searchText.isEmpty
                         ? "Places you save will gather here in chronological order."
@@ -219,7 +205,7 @@ struct HistoryView: View {
 
         if routes.isEmpty {
             ContentUnavailableView(
-                "No walks recorded yet",
+                "No walks yet",
                 systemImage: "point.topleft.down.curvedto.point.bottomright.up",
                 description: Text("Start a foreground walk from the Atlas tab to log your path offline.")
             )
@@ -227,10 +213,10 @@ struct HistoryView: View {
             .padding(.top, 24)
         } else {
             ForEach(routes) { route in
-                VStack(alignment: .leading, spacing: 10) {
-                    AdaptiveStack(spacing: 10) {
-                        IconTile(systemImage: "figure.walk", color: Color.atlasMossButton, size: 34)
-                        VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 12) {
+                    AdaptiveStack(spacing: 12) {
+                        IconTile(systemImage: "figure.walk")
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(route.title)
                                 .font(.rowTitle)
                                 .foregroundStyle(Color.atlasInk)
@@ -244,12 +230,12 @@ struct HistoryView: View {
                                 focusedRoute = RouteFocusRequest(routeID: route.id)
                                 selectedTab = .atlas
                             } label: {
-                                Label("Show on Atlas Map", systemImage: "map")
+                                Label("Show on map", systemImage: "map")
                             }
                             Button {
                                 editingRoute = route
                             } label: {
-                                Label("Edit Title & Note", systemImage: "pencil")
+                                Label("Edit title and note", systemImage: "pencil")
                             }
                             Button {
                                 exportGPX(route)
@@ -260,7 +246,7 @@ struct HistoryView: View {
                             Button(role: .destructive) {
                                 routeToDelete = route
                             } label: {
-                                Label("Delete Route", systemImage: "trash")
+                                Label("Delete route", systemImage: "trash")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
@@ -271,18 +257,9 @@ struct HistoryView: View {
                         .accessibilityLabel("Actions for \(route.title)")
                     }
 
-                    AdaptiveStack(spacing: 12) {
-                        Label(DistanceFormatting.string(forMeters: route.totalDistanceMeters), systemImage: "ruler")
-                            .font(.rowSubtitle)
-                            .monospacedDigit()
-                        Label(VoiceRecorderService.formattedDuration(route.duration), systemImage: "clock")
-                            .font(.rowSubtitle)
-                            .monospacedDigit()
-                        Label("\(route.points.count) pts", systemImage: "point.3.connected.trianglepath.dotted")
-                            .font(.rowSubtitle)
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(Color.atlasMoss)
+                    Text("\(DistanceFormatting.string(forMeters: route.totalDistanceMeters)) · \(VoiceRecorderService.formattedDuration(route.duration)) · \(route.points.count) points")
+                        .font(.figure)
+                        .foregroundStyle(Color.atlasInk)
 
                     if let note = route.note, !note.isEmpty {
                         Text(note)
@@ -294,25 +271,25 @@ struct HistoryView: View {
                         focusedRoute = RouteFocusRequest(routeID: route.id)
                         selectedTab = .atlas
                     } label: {
-                        Label("View on Atlas", systemImage: "map")
+                        Label("Show on map", systemImage: "map")
                             .font(.badge)
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.bordered)
                 }
-                .padding(14)
+                .padding(16)
                 .cardSurface(cornerRadius: 16)
                 .contextMenu {
                     Button {
                         focusedRoute = RouteFocusRequest(routeID: route.id)
                         selectedTab = .atlas
                     } label: {
-                        Label("Show on Atlas Map", systemImage: "map")
+                        Label("Show on map", systemImage: "map")
                     }
                     Button {
                         editingRoute = route
                     } label: {
-                        Label("Edit Title & Note", systemImage: "pencil")
+                        Label("Edit title and note", systemImage: "pencil")
                     }
                     Button {
                         exportGPX(route)
@@ -322,17 +299,17 @@ struct HistoryView: View {
                     Button(role: .destructive) {
                         routeToDelete = route
                     } label: {
-                        Label("Delete Route", systemImage: "trash")
+                        Label("Delete route", systemImage: "trash")
                     }
                 }
-                .accessibilityAction(named: "Show on Atlas Map") {
+                .accessibilityAction(named: "Show on map") {
                     focusedRoute = RouteFocusRequest(routeID: route.id)
                     selectedTab = .atlas
                 }
-                .accessibilityAction(named: "Edit Route") {
+                .accessibilityAction(named: "Edit route") {
                     editingRoute = route
                 }
-                .accessibilityAction(named: "Delete Route") {
+                .accessibilityAction(named: "Delete route") {
                     routeToDelete = route
                 }
             }
@@ -370,14 +347,15 @@ private struct EditRouteSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Walk Details") {
+                Section("Walk") {
                     TextField("Title", text: $title)
                     TextField("Note (optional)", text: $note, axis: .vertical)
                         .lineLimit(3...6)
                 }
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Edit Walk")
+            .navigationTitle("Edit walk")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -425,8 +403,8 @@ private struct PlaceHistoryRow: View {
             VStack(spacing: 4) {
                 Circle()
                     .fill(place.category.tintColor)
-                    .frame(width: 10, height: 10)
-                    .padding(.top, 6)
+                    .frame(width: 8, height: 8)
+                    .padding(.top, 20)
                 if !isLastInGroup {
                     Rectangle()
                         .fill(Color.atlasMist)
@@ -439,15 +417,11 @@ private struct PlaceHistoryRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 AdaptiveStack(spacing: 8) {
                     CategoryBadge(category: place.category)
-                    if place.isFavorite {
-                        Label("Favorite", systemImage: "star.fill")
-                            .font(.badge)
-                            .foregroundStyle(Color.atlasAmber)
-                    }
                     if let rating = place.rating, rating > 0 {
-                        Label("\(rating)/5", systemImage: "star")
-                            .font(.badge)
+                        Text("\(rating)/5")
+                            .font(.figure)
                             .foregroundStyle(.secondary)
+                            .accessibilityLabel("Rated \(rating) out of 5")
                     }
                     Spacer()
                     Text(place.visitedAt, format: .dateTime.month(.abbreviated).day())
@@ -457,16 +431,24 @@ private struct PlaceHistoryRow: View {
 
                 AdaptiveStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(place.name)
-                            .font(.rowTitle)
-                            .foregroundStyle(Color.atlasInk)
+                        HStack(spacing: 6) {
+                            Text(place.name)
+                                .font(.rowTitle)
+                                .foregroundStyle(Color.atlasInk)
+                            if place.isFavorite {
+                                Image(systemName: "star.fill")
+                                    .font(.symbolCompact)
+                                    .foregroundStyle(Color.atlasAmber)
+                                    .accessibilityLabel("Favorite")
+                            }
+                        }
                         Text(place.subtitle)
                             .font(.rowSubtitle)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     if let firstPhoto {
-                        AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 10)
+                        AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 8)
                             .frame(width: 56, height: 56)
                     }
                 }
@@ -474,7 +456,7 @@ private struct PlaceHistoryRow: View {
                 if let note = place.note, !note.isEmpty {
                     Text(note)
                         .font(.rowSubtitle)
-                        .foregroundStyle(Color.atlasMoss)
+                        .foregroundStyle(Color.atlasInk)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
 
@@ -494,7 +476,7 @@ private struct PlaceHistoryRow: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .padding(14)
+            .padding(16)
             .cardSurface(cornerRadius: 16)
         }
         .fixedSize(horizontal: false, vertical: true)

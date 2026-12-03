@@ -87,10 +87,10 @@ extension Color {
         dark: UIColor(red: 0.15, green: 0.35, blue: 0.20, alpha: 1)
     )
 
-    /// Hairline border that remains legible in both appearances.
+    /// Quiet hairline border: primary ink at low opacity.
     static let atlasHairline = Color(
-        light: UIColor(red: 0.08, green: 0.12, blue: 0.11, alpha: 0.12),
-        dark: UIColor(red: 0.94, green: 0.93, blue: 0.89, alpha: 0.16)
+        light: UIColor(red: 0.08, green: 0.12, blue: 0.11, alpha: 0.09),
+        dark: UIColor(red: 0.94, green: 0.93, blue: 0.89, alpha: 0.10)
     )
 
     /// High-contrast border when Increase Contrast is enabled.

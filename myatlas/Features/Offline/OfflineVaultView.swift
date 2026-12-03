@@ -28,10 +28,11 @@ struct OfflineVaultView: View {
                 exportSection
                 privacySection
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
             .background(Color.atlasCanvas.ignoresSafeArea())
-            .navigationTitle("Offline & Vault")
+            .navigationTitle("Offline")
             .sheet(isPresented: $isShowingCatalogSheet) {
                 RegionDownloadSheet(currentViewport: nil) { bounds in
                     focusedRegion = RegionFocusRequest(bounds: bounds)
@@ -50,17 +51,17 @@ struct OfflineVaultView: View {
                 handlePickedBackupFile(result)
             }
             .confirmationDialog(
-                "Restore Atlas Backup",
+                "Restore atlas backup",
                 isPresented: Binding(
                     get: { pendingImportData != nil },
                     set: { if !$0 { pendingImportData = nil } }
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Merge with Current Atlas") {
+                Button("Merge with current atlas") {
                     commitImport(merge: true)
                 }
-                Button("Replace Current Atlas", role: .destructive) {
+                Button("Replace current atlas", role: .destructive) {
                     commitImport(merge: false)
                 }
                 Button("Cancel", role: .cancel) {
@@ -77,7 +78,7 @@ struct OfflineVaultView: View {
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Remove Offline Map Pack", role: .destructive) {
+                Button("Remove offline map", role: .destructive) {
                     if let regionToRemove {
                         Task { await atlas.remove(region: regionToRemove) }
                     }
@@ -90,7 +91,7 @@ struct OfflineVaultView: View {
                 Text("Your saved places, notes, photos, and voice notes inside this region will stay untouched.")
             }
             .alert(
-                "Backup Restore",
+                "Restore",
                 isPresented: Binding(
                     get: { importStatusMessage != nil },
                     set: { if !$0 { importStatusMessage = nil } }
@@ -121,11 +122,7 @@ struct OfflineVaultView: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                IconTile(
-                                    systemImage: "map.fill",
-                                    color: region.downloadState.isDownloaded ? Color.atlasMossButton : Color.atlasPrimaryButton,
-                                    size: 34
-                                )
+                                IconTile(systemImage: "map")
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(region.name)
                                         .font(.rowTitle)
@@ -150,17 +147,17 @@ struct OfflineVaultView: View {
                 }
             }
         } header: {
-            Text("Your Regions")
+            Text("Your regions")
         } footer: {
             Text(atlas.mapConfiguration.attributionText)
         }
     }
 
     private var catalogSection: some View {
-        Section("Available to Download") {
+        Section("Available to download") {
             let suggestions = atlas.availableCatalogRegions
             if suggestions.isEmpty {
-                Text("All curated catalog regions are already in your atlas.")
+                Text("Every catalog region is already in your atlas")
                     .font(.rowSubtitle)
                     .foregroundStyle(.secondary)
             } else {
@@ -176,7 +173,7 @@ struct OfflineVaultView: View {
                                 Text(region.name)
                                     .font(.rowTitle)
                                     .foregroundStyle(Color.atlasInk)
-                                Text("\(region.catalogGroup) · ~\(region.mapPackageSize.formatted(.byteCount(style: .file)))")
+                                Text("\(region.catalogGroup) · about \(region.mapPackageSize.formatted(.byteCount(style: .file)))")
                                     .font(.rowDetail)
                                     .foregroundStyle(.secondary)
                             }
@@ -191,7 +188,7 @@ struct OfflineVaultView: View {
                         .frame(minHeight: 44)
                     }
                 }
-                Button("Browse Full Catalog (\(AtlasCatalog.regions.count) Regions)") {
+                Button("Browse all \(AtlasCatalog.regions.count) regions") {
                     isShowingCatalogSheet = true
                 }
                 .frame(minHeight: 44)
@@ -202,17 +199,27 @@ struct OfflineVaultView: View {
     private var storageSection: some View {
         let stats = atlas.summaryStats
         return Section {
-            LabeledContent("Saved Places", value: "\(stats.totalPlaces)")
-            LabeledContent("Journal Entries", value: "\(stats.journalEntryCount)")
-            LabeledContent("Photos (\(stats.photoCount))", value: atlas.mediaStorage.photoBytes.formatted(.byteCount(style: .file)))
-            LabeledContent("Thumbnails", value: atlas.mediaStorage.thumbnailBytes.formatted(.byteCount(style: .file)))
-            LabeledContent("Voice Notes (\(stats.voiceNoteCount))", value: atlas.mediaStorage.voiceBytes.formatted(.byteCount(style: .file)))
-            LabeledContent("Offline Maps (Disk)", value: atlas.actualMapPackBytes.formatted(.byteCount(style: .file)))
-            LabeledContent("Catalog Size Budget", value: stats.downloadedMapBytes.formatted(.byteCount(style: .file)))
+            storageRow("Saved places", "\(stats.totalPlaces)")
+            storageRow("Journal entries", "\(stats.journalEntryCount)")
+            storageRow("Photos (\(stats.photoCount))", atlas.mediaStorage.photoBytes.formatted(.byteCount(style: .file)))
+            storageRow("Thumbnails", atlas.mediaStorage.thumbnailBytes.formatted(.byteCount(style: .file)))
+            storageRow("Voice notes (\(stats.voiceNoteCount))", atlas.mediaStorage.voiceBytes.formatted(.byteCount(style: .file)))
+            storageRow("Offline maps", atlas.actualMapPackBytes.formatted(.byteCount(style: .file)))
+            storageRow("Estimated map size", stats.downloadedMapBytes.formatted(.byteCount(style: .file)))
         } header: {
-            Text("On-Device Storage")
+            Text("Storage on this device")
         } footer: {
-            Text("Offline Maps (Disk) measures real vector tiles stored in MapLibre offline storage. Maps stay available even with Wi-Fi and cellular turned off.")
+            Text("Offline maps is the space the downloaded map tiles take on disk. Maps keep working with Wi-Fi and cellular off.")
+        }
+    }
+
+    private func storageRow(_ title: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(value)
+                .font(.figure)
+                .foregroundStyle(.secondary)
+        } label: {
+            Text(title)
         }
     }
 
@@ -221,7 +228,7 @@ struct OfflineVaultView: View {
             Button {
                 exportCompleteBackup()
             } label: {
-                Label("Export Full Backup with Media (.myatlas.json)", systemImage: "archivebox.fill")
+                Label("Export full backup with media", systemImage: "archivebox")
                     .frame(minHeight: 44)
             }
             .disabled(isExporting)
@@ -229,7 +236,7 @@ struct OfflineVaultView: View {
             Button {
                 exportMarkdown()
             } label: {
-                Label("Export Travel Journal (Markdown)", systemImage: "doc.richtext")
+                Label("Export journal as Markdown", systemImage: "doc.text")
                     .frame(minHeight: 44)
             }
             .disabled(isExporting)
@@ -237,7 +244,7 @@ struct OfflineVaultView: View {
             Button {
                 exportLightweightJSON()
             } label: {
-                Label("Export Metadata Snapshot (JSON)", systemImage: "externaldrive.badge.checkmark")
+                Label("Export data as JSON", systemImage: "curlybraces")
                     .frame(minHeight: 44)
             }
             .disabled(isExporting)
@@ -245,7 +252,7 @@ struct OfflineVaultView: View {
             Button {
                 exportGPX()
             } label: {
-                Label("Export Routes & Pins (GPX)", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                Label("Export routes and pins as GPX", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                     .frame(minHeight: 44)
             }
             .disabled(isExporting)
@@ -253,26 +260,24 @@ struct OfflineVaultView: View {
             Button {
                 isShowingImporter = true
             } label: {
-                Label("Import / Restore Backup…", systemImage: "square.and.arrow.down")
+                Label("Restore from backup…", systemImage: "square.and.arrow.down")
                     .frame(minHeight: 44)
             }
             .disabled(isExporting)
         } header: {
-            Text("Local Backup & Restore")
+            Text("Back up and restore")
         } footer: {
-            Text("Your atlas lives exclusively on this device (excluded from iCloud Device Backup). Export a full backup with embedded photos and voice notes anytime.")
+            Text("Your atlas is stored only on this device and is left out of iCloud backups. A full backup includes your photos and voice notes.")
         }
     }
 
     private var privacySection: some View {
-        Section("Privacy Promise") {
-            Label("No accounts, no cloud sync, no analytics", systemImage: "lock.shield.fill")
-                .foregroundStyle(Color.atlasMoss)
-            Label("Foreground-only, opt-in route recording", systemImage: "location.slash.fill")
-                .foregroundStyle(Color.atlasInk)
-            Label("Device-protected local storage (excluded from cloud backup)", systemImage: "internaldrive.fill")
-                .foregroundStyle(Color.atlasInk)
+        Section("Privacy") {
+            Label("No accounts, no cloud sync, no analytics", systemImage: "lock.shield")
+            Label("Walks record only while the app is open, and only when you start one", systemImage: "location.slash")
+            Label("Stored on this device, left out of cloud backups", systemImage: "internaldrive")
         }
+        .foregroundStyle(Color.atlasInk)
     }
 
     // MARK: - Actions & Helpers
@@ -373,14 +378,14 @@ struct OfflineVaultView: View {
     private func regionSubtitle(_ region: AtlasRegion) -> String {
         switch region.downloadState {
         case .available:
-            return "Ready to download · ~\(region.mapPackageSize.formatted(.byteCount(style: .file)))"
+            return "Not downloaded · about \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
         case .downloading(let progress):
-            return "Downloading vector tiles \(Int(progress * 100))%"
+            return "Downloading · \(Int(progress * 100))%"
         case .downloaded:
             if let actualBytes = atlas.downloadedBytes(for: region) {
-                return "Offline tiles ready · \(actualBytes.formatted(.byteCount(style: .file))) on disk"
+                return "Ready offline · \(actualBytes.formatted(.byteCount(style: .file))) on disk"
             }
-            return "Offline tiles ready · ~\(region.mapPackageSize.formatted(.byteCount(style: .file)))"
+            return "Ready offline · about \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
         case .failed(let message):
             return "Failed: \(message)"
         }

@@ -63,7 +63,7 @@ struct AtlasHomeView: View {
                 interactiveMap
                     .ignoresSafeArea(edges: .top)
 
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     topFloatingBar
                     categoryFilterStrip
                     Spacer()
@@ -78,7 +78,7 @@ struct AtlasHomeView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
-                .padding(.bottom, 10)
+                .padding(.bottom, 12)
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $navigatedPlaceID) { placeID in
@@ -110,21 +110,21 @@ struct AtlasHomeView: View {
                         atlas.add(route: savedRoute)
                         focusedRoute = RouteFocusRequest(routeID: savedRoute.id)
                     } else {
-                        routeNoticeMessage = "No GPS points were captured yet, so the walk could not be saved."
+                        routeNoticeMessage = "No GPS points were recorded, so there is no walk to save."
                     }
                 }
                 .presentationDetents([.medium])
             }
             .confirmationDialog("Discard this walk?", isPresented: $isShowingDiscardRouteConfirm, titleVisibility: .visible) {
-                Button("Discard Walk", role: .destructive) {
+                Button("Discard walk", role: .destructive) {
                     locationService.discardRouteRecording()
                 }
-                Button("Keep Recording", role: .cancel) {}
+                Button("Keep recording", role: .cancel) {}
             } message: {
-                Text("All GPS points recorded during this session will be deleted.")
+                Text("The GPS points recorded on this walk will be deleted.")
             }
             .alert(
-                "Walk Recording",
+                "Walk recording",
                 isPresented: Binding(
                     get: { routeNoticeMessage != nil },
                     set: { if !$0 { routeNoticeMessage = nil } }
@@ -256,25 +256,25 @@ struct AtlasHomeView: View {
     // MARK: - Floating Chrome
 
     private var topFloatingBar: some View {
-        AdaptiveStack(spacing: 10) {
+        AdaptiveStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("myatlas")
                     .font(.atlasDisplay)
                     .foregroundStyle(Color.atlasInk)
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.symbolCompact)
-                        .foregroundStyle(Color.atlasMoss)
+                    Circle()
+                        .fill(atlas.downloadedRegions.isEmpty ? Color.secondary : Color.atlasMoss)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
                     Text("Offline atlas")
                         .font(.badge)
-                        .foregroundStyle(Color.atlasInk)
-                    Text("· \(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
-                        .font(.badge)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                    Text("\(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
+                        .font(.figure)
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .floatingChrome(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .combine)
@@ -303,7 +303,7 @@ struct AtlasHomeView: View {
                         .floatingChrome(in: Circle())
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityLabel(mapStyleOption == .standard ? "Switch to Satellite Map" : "Switch to Standard Map")
+                .accessibilityLabel(mapStyleOption == .standard ? "Switch to satellite map" : "Switch to standard map")
 
                 Button {
                     Task {
@@ -324,19 +324,19 @@ struct AtlasHomeView: View {
                         .floatingChrome(in: Circle())
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityLabel("Center Map on My Location")
+                .accessibilityLabel("Center map on my location")
 
                 Button {
                     isShowingRegionSheet = true
                 } label: {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.symbolLarge)
-                        .foregroundStyle(Color.atlasClay)
+                    Image(systemName: "arrow.down.circle")
+                        .font(.symbol)
+                        .foregroundStyle(Color.atlasInk)
                         .frame(width: 44, height: 44)
                         .floatingChrome(in: Circle())
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityLabel("Download Map Region")
+                .accessibilityLabel("Download map region")
             }
         }
     }
@@ -344,7 +344,7 @@ struct AtlasHomeView: View {
     private var categoryFilterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                filterChip(title: "All (\(atlas.places.count))", systemImage: "globe", isSelected: activeCategoryFilter == nil) {
+                filterChip(title: "All", systemImage: "globe", count: atlas.places.count, isSelected: activeCategoryFilter == nil) {
                     activeCategoryFilter = nil
                 }
                 ForEach(PlaceCategory.allCases) { category in
@@ -361,55 +361,70 @@ struct AtlasHomeView: View {
         }
     }
 
-    private func filterChip(title: String, systemImage: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    private func filterChip(
+        title: String,
+        systemImage: String,
+        count: Int? = nil,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.badge)
-                .lineLimit(1)
-                .foregroundStyle(isSelected ? Color.atlasSelectedForeground : Color.atlasInk)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background {
-                    if isSelected {
-                        Capsule().fill(Color.atlasSelectedBackground)
-                    } else {
-                        Capsule().fill(Color.atlasSurface.opacity(0.92))
-                    }
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.symbolCompact)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.badge)
+                if let count {
+                    Text("\(count)")
+                        .font(.figure)
+                        .opacity(0.7)
                 }
-                .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: isSelected ? 0 : 1))
-                .frame(minHeight: 44)
-                .contentShape(Capsule())
+            }
+            .lineLimit(1)
+            .foregroundStyle(isSelected ? Color.atlasSelectedForeground : Color.atlasInk)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                if isSelected {
+                    Capsule().fill(Color.atlasSelectedBackground)
+                } else {
+                    Capsule().fill(Color.atlasSurface.opacity(0.92))
+                }
+            }
+            .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: isSelected ? 0 : 1))
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(count.map { "\($0) places" } ?? "")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
     // MARK: - Route Recording HUD
 
     private var routeRecordingHUD: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            AdaptiveStack {
-                Label(
-                    locationService.isRoutePaused ? "Walk Paused" : "Recording Walk",
-                    systemImage: locationService.isRoutePaused ? "pause.circle.fill" : "figure.walk"
-                )
-                .font(.rowTitle)
-                .foregroundStyle(Color.atlasClay)
+        VStack(alignment: .leading, spacing: 12) {
+            AdaptiveStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(locationService.isRoutePaused ? Color.secondary : Color.atlasClay)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                    Text(locationService.isRoutePaused ? "Walk paused" : "Recording walk")
+                        .font(.rowTitle)
+                        .foregroundStyle(Color.atlasInk)
+                }
                 Spacer()
                 Text(VoiceRecorderService.formattedDuration(locationService.elapsedRecordingSeconds))
-                    .font(.coordinate)
+                    .font(.figure)
                     .foregroundStyle(Color.atlasInk)
             }
 
-            AdaptiveStack(spacing: 12) {
-                Label(DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters), systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                    .font(.rowSubtitle)
-                    .monospacedDigit()
-                Text("· \(locationService.recordedPoints.count) GPS pts")
-                    .font(.rowSubtitle)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
+            Text("\(DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters)) · \(locationService.recordedPoints.count) GPS points")
+                .font(.figure)
+                .foregroundStyle(.secondary)
 
             AdaptiveStack(spacing: 8) {
                 Button {
@@ -419,15 +434,15 @@ struct AtlasHomeView: View {
                         locationService.pauseRouteRecording()
                     }
                 } label: {
-                    Label(locationService.isRoutePaused ? "Resume" : "Pause", systemImage: locationService.isRoutePaused ? "play.fill" : "pause.fill")
+                    Label(locationService.isRoutePaused ? "Resume" : "Pause", systemImage: locationService.isRoutePaused ? "play" : "pause")
                         .font(.badge)
                         .lineLimit(1)
                         .foregroundStyle(Color.atlasInk)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 36)
-                        .background(Color.atlasFieldFill, in: Capsule())
+                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
 
@@ -435,15 +450,15 @@ struct AtlasHomeView: View {
                     placeCoordinateForSheet = locationService.currentCoordinate
                     isShowingPlaceSheet = true
                 } label: {
-                    Label("Pin Here", systemImage: "mappin.and.ellipse")
+                    Label("Pin here", systemImage: "mappin.and.ellipse")
                         .font(.badge)
                         .lineLimit(1)
                         .foregroundStyle(Color.atlasInk)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 36)
-                        .background(Color.atlasFieldFill, in: Capsule())
+                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
 
@@ -453,12 +468,12 @@ struct AtlasHomeView: View {
                     Image(systemName: "trash")
                         .font(.symbolCompact)
                         .frame(minWidth: 36, minHeight: 36)
-                        .background(Color.atlasFieldFill, in: Circle())
+                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Circle())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Discard Walk")
+                .accessibilityLabel("Discard walk")
 
                 Spacer()
 
@@ -469,29 +484,28 @@ struct AtlasHomeView: View {
                         .font(.badge.weight(.semibold))
                         .lineLimit(1)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                         .frame(minHeight: 36)
-                        .background(Color.atlasMossButton, in: Capsule())
+                        .background(Color.atlasPrimaryButton, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .cardSurface(cornerRadius: 18)
+        .padding(12)
+        .cardSurface(cornerRadius: 20)
     }
 
     // MARK: - Selected Pin Preview
 
     private func selectedPlaceCard(_ place: Place) -> some View {
         let firstPhoto = atlas.attachments(for: place.id).first { $0.kind == .photo }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 if let firstPhoto {
-                    AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 10)
-                        .frame(width: 60, height: 60)
+                    AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 8)
+                        .frame(width: 56, height: 56)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     CategoryBadge(category: place.category)
@@ -508,17 +522,17 @@ struct AtlasHomeView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.symbolLarge)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close Place Preview")
+                .accessibilityLabel("Close place preview")
             }
 
             if let note = place.note, !note.isEmpty {
                 Text(note)
                     .font(.rowSubtitle)
-                    .foregroundStyle(Color.atlasMoss)
+                    .foregroundStyle(Color.atlasInk)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
 
@@ -532,21 +546,26 @@ struct AtlasHomeView: View {
                 Button {
                     navigatedPlaceID = place.id
                 } label: {
-                    Label("Open Details", systemImage: "arrow.right")
-                        .font(.badge)
-                        .lineLimit(1)
-                        .foregroundStyle(Color.atlasSelectedForeground)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(Color.atlasSelectedBackground, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                    HStack(spacing: 4) {
+                        Text("View details")
+                            .font(.badge)
+                        Image(systemName: "chevron.right")
+                            .font(.symbolCompact)
+                            .accessibilityHidden(true)
+                    }
+                    .lineLimit(1)
+                    .foregroundStyle(Color.atlasSelectedForeground)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(14)
-        .cardSurface(cornerRadius: 18)
+        .padding(12)
+        .cardSurface(cornerRadius: 20)
     }
 
     // MARK: - Bottom Deck
@@ -562,7 +581,7 @@ struct AtlasHomeView: View {
                     }
                 }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Image(systemName: isDeckExpanded ? "chevron.down" : "chevron.up")
                         .font(.symbolCompact)
                     Text(isDeckExpanded ? "Hide" : "Explore")
@@ -571,14 +590,14 @@ struct AtlasHomeView: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .foregroundStyle(Color.atlasInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 38)
-                .floatingChrome(in: Capsule())
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .frame(minHeight: 44)
-                .contentShape(Capsule())
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isDeckExpanded ? "Hide Places and Regions Panel" : "Show Places and Regions Panel")
+            .accessibilityLabel(isDeckExpanded ? "Hide places and regions" : "Show places and regions")
 
             Spacer(minLength: 4)
 
@@ -586,7 +605,7 @@ struct AtlasHomeView: View {
                 Button {
                     _ = locationService.startRouteRecording()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "figure.walk")
                             .font(.symbolCompact)
                         Text("Walk")
@@ -594,15 +613,15 @@ struct AtlasHomeView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .foregroundStyle(Color.atlasMoss)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 38)
-                    .floatingChrome(in: Capsule())
+                    .foregroundStyle(Color.atlasInk)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(minHeight: 44)
-                    .contentShape(Capsule())
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Record Walk")
+                .accessibilityLabel("Record walk")
             }
 
             Button {
@@ -611,21 +630,21 @@ struct AtlasHomeView: View {
                 } ?? locationService.currentCoordinate
                 isShowingPlaceSheet = true
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Image(systemName: "plus")
                         .font(.symbolCompact)
-                    Text("Save Place")
+                    Text("Save place")
                         .font(.badge.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 15)
-                .frame(minHeight: 38)
-                .background(Color.atlasPrimaryButton, in: Capsule())
-                .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .background(Color.atlasPrimaryButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                 .frame(minHeight: 44)
-                .contentShape(Capsule())
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("save-place-button")
@@ -640,7 +659,7 @@ struct AtlasHomeView: View {
 
                 Divider()
 
-                SectionHeading(title: "Downloaded Regions", actionTitle: "Manage") {
+                SectionHeading(title: "Offline regions", actionTitle: "Manage") {
                     selectedTab = .offline
                 }
 
@@ -649,7 +668,7 @@ struct AtlasHomeView: View {
                         $0.slug == "tr-istanbul-core" || $0.slug == "tr-istanbul-metro"
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             ForEach(featuredIstanbul) { region in
                                 CompactRegionPill(region: region) {
                                     if let bounds = region.bounds {
@@ -665,19 +684,24 @@ struct AtlasHomeView: View {
                             Button {
                                 isShowingRegionSheet = true
                             } label: {
-                                Label("All \(AtlasCatalog.regions.count)", systemImage: "arrow.down.circle")
-                                    .font(.badge)
-                                    .foregroundStyle(Color.atlasClay)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 44)
-                                    .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                HStack(spacing: 6) {
+                                    Text("All regions")
+                                        .font(.badge)
+                                    Text("\(AtlasCatalog.regions.count)")
+                                        .font(.figure)
+                                        .opacity(0.7)
+                                }
+                                .foregroundStyle(Color.atlasClay)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 52)
+                                .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
                             ForEach(atlas.regions) { region in
                                 CompactRegionPill(region: region) {
                                     if let bounds = region.bounds {
@@ -694,18 +718,18 @@ struct AtlasHomeView: View {
                     }
                 }
 
-                SectionHeading(title: "Recent Places", actionTitle: "See All") {
+                SectionHeading(title: "Recent places", actionTitle: "See all") {
                     selectedTab = .history
                 }
 
                 if filteredPlaces.isEmpty {
                     HStack {
-                        Text("No saved places match this filter yet.")
+                        Text("No places in this category")
                             .font(.rowSubtitle)
                             .foregroundStyle(.secondary)
                         Spacer()
                         if activeCategoryFilter != nil {
-                            Button("Clear Filter") {
+                            Button("Clear filter") {
                                 activeCategoryFilter = nil
                             }
                             .font(.badge)
@@ -713,7 +737,7 @@ struct AtlasHomeView: View {
                         }
                     }
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 4) {
                         ForEach(filteredPlaces.prefix(2)) { place in
                             let firstPhoto = atlas.attachments(for: place.id).first { $0.kind == .photo }
                             Button {
@@ -726,8 +750,7 @@ struct AtlasHomeView: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(12)
             .cardSurface(cornerRadius: 20)
         } else {
             bottomActionRow
@@ -797,15 +820,16 @@ private struct CompactRegionPill: View {
     var body: some View {
         AdaptiveStack(spacing: 8) {
             Button(action: onTap) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: iconName)
+                        .font(.symbol)
                         .foregroundStyle(iconColor)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(region.name)
                             .font(.badge)
                             .foregroundStyle(Color.atlasInk)
                         Text(stateLabel)
-                            .font(.note)
+                            .font(.figure)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -815,7 +839,7 @@ private struct CompactRegionPill: View {
 
             if case .downloading(let progress) = region.downloadState {
                 ProgressView(value: progress)
-                    .frame(width: 34)
+                    .frame(width: 32)
                 Button {
                     atlas.cancelDownload(for: region)
                 } label: {
@@ -831,11 +855,11 @@ private struct CompactRegionPill: View {
                     Text("Get")
                         .font(.badge)
                         .foregroundStyle(Color.atlasSelectedForeground)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.atlasSelectedBackground, in: Capsule())
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             } else if case .failed = region.downloadState {
@@ -845,33 +869,32 @@ private struct CompactRegionPill: View {
                     Text("Retry")
                         .font(.badge)
                         .foregroundStyle(Color.atlasClay)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.atlasClay.opacity(0.14), in: Capsule())
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.atlasHairline))
                         .frame(minHeight: 44)
-                        .contentShape(Capsule())
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var iconName: String {
         switch region.downloadState {
-        case .available: "icloud.and.arrow.down"
+        case .available: "arrow.down.circle"
         case .downloading: "arrow.down.circle"
-        case .downloaded: "checkmark.circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
+        case .downloaded: "checkmark.circle"
+        case .failed: "exclamationmark.triangle"
         }
     }
 
     private var iconColor: Color {
         switch region.downloadState {
-        case .available: Color.atlasClay
-        case .downloading: Color.atlasSlate
+        case .available, .downloading: Color.secondary
         case .downloaded: Color.atlasMoss
         case .failed: Color.atlasClay
         }
@@ -879,11 +902,11 @@ private struct CompactRegionPill: View {
 
     private var stateLabel: String {
         switch region.downloadState {
-        case .available: "~\(region.mapPackageSize.formatted(.byteCount(style: .file)))"
+        case .available: "About \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
         case .downloading(let progress): "\(Int(progress * 100))%"
         case .downloaded:
             atlas.downloadedBytes(for: region).map { "Offline · \($0.formatted(.byteCount(style: .file)))" } ?? "Ready offline"
-        case .failed: "Retry download"
+        case .failed: "Download failed"
         }
     }
 }
@@ -895,10 +918,10 @@ private struct CompactPlaceRow: View {
     var body: some View {
         AdaptiveStack(spacing: 12) {
             if let previewPhoto {
-                AttachmentThumbnailView(attachment: previewPhoto, cornerRadius: 10)
+                AttachmentThumbnailView(attachment: previewPhoto, cornerRadius: 8)
                     .frame(width: 40, height: 40)
             } else {
-                IconTile(systemImage: place.category.systemImage, color: place.category.pinFillColor, size: 36)
+                IconTile(systemImage: place.category.systemImage)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -925,9 +948,9 @@ private struct CompactPlaceRow: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
-        .padding(10)
-        .frame(minHeight: 44)
-        .background(Color.atlasFieldFill.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.vertical, 4)
+        .frame(minHeight: 48)
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
@@ -960,19 +983,26 @@ private struct FinishRouteSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Walk Summary") {
-                    LabeledContent("Distance", value: DistanceFormatting.string(forMeters: distanceMeters))
-                    LabeledContent("Duration", value: VoiceRecorderService.formattedDuration(durationSeconds))
-                    LabeledContent("GPS Points", value: "\(pointCount)")
+                Section("Summary") {
+                    LabeledContent("Distance") {
+                        Text(DistanceFormatting.string(forMeters: distanceMeters)).font(.figure)
+                    }
+                    LabeledContent("Duration") {
+                        Text(VoiceRecorderService.formattedDuration(durationSeconds)).font(.figure)
+                    }
+                    LabeledContent("GPS points") {
+                        Text("\(pointCount)").font(.figure)
+                    }
                 }
                 Section("Details") {
                     TextField("Walk title", text: $title)
-                    TextField("Notes about this walk (optional)", text: $note, axis: .vertical)
+                    TextField("Note (optional)", text: $note, axis: .vertical)
                         .lineLimit(2...5)
                 }
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Save Walk")
+            .navigationTitle("Save walk")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1026,7 +1056,7 @@ struct RegionDownloadSheet: View {
             longitudeDelta: currentViewport.span.longitudeDelta
         )
         let bytes = bounds.estimatedOfflineBytes()
-        return "Est. \(bytes.formatted(.byteCount(style: .file))) vector tiles (max zoom z\(bounds.safeOfflineMaxZoom()))"
+        return "About \(bytes.formatted(.byteCount(style: .file))) of map tiles, up to zoom \(bounds.safeOfflineMaxZoom())"
     }
 
     var body: some View {
@@ -1043,7 +1073,7 @@ struct RegionDownloadSheet: View {
                                         .font(.badge)
                                         .foregroundStyle(selectedGroup == group ? Color.atlasSelectedForeground : Color.atlasInk)
                                         .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
+                                        .padding(.vertical, 8)
                                         .background(
                                             selectedGroup == group ? Color.atlasSelectedBackground : Color.atlasFieldFill,
                                             in: Capsule()
@@ -1054,10 +1084,10 @@ struct RegionDownloadSheet: View {
                         }
                         .padding(.vertical, 4)
                     }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
 
-                Section("Catalog Regions (\(catalogItems.count))") {
+                Section("Regions (\(catalogItems.count))") {
                     ForEach(catalogItems) { region in
                         AdaptiveStack(spacing: 12) {
                             Button {
@@ -1066,7 +1096,7 @@ struct RegionDownloadSheet: View {
                                     dismiss()
                                 }
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 2) {
                                     Text(region.name)
                                         .font(.rowTitle)
                                         .foregroundStyle(Color.atlasInk)
@@ -1083,13 +1113,13 @@ struct RegionDownloadSheet: View {
                 }
 
                 Section {
-                    TextField("Custom area name (e.g. Karaköy – Bebek)", text: $customName)
+                    TextField("Area name, like Karaköy – Bebek", text: $customName)
                     if let customViewportEstimateText {
                         Text(customViewportEstimateText)
                             .font(.note)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Download Current Map Area") {
+                    Button("Download this map area") {
                         let bounds = currentViewport.map {
                             RegionBounds(
                                 centerLatitude: $0.center.latitude,
@@ -1104,14 +1134,15 @@ struct RegionDownloadSheet: View {
                     }
                     .disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } header: {
-                    Text("Custom Region")
+                    Text("Custom area")
                 } footer: {
                     Text(atlas.mapConfiguration.attributionText)
                 }
             }
+            .textCase(nil)
             .scrollDismissesKeyboard(.interactively)
-            .searchable(text: $searchText, prompt: "Filter Istanbul, Turkey, or world cities")
-            .navigationTitle("Offline Maps")
+            .searchable(text: $searchText, prompt: "Search regions")
+            .navigationTitle("Offline maps")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
@@ -1138,8 +1169,9 @@ struct RegionDownloadSheet: View {
             .font(.badge)
             .foregroundStyle(Color.atlasSelectedForeground)
             .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .frame(minHeight: 44)
-            .background(Color.atlasSelectedBackground, in: Capsule())
         case .downloading(let progress):
             HStack(spacing: 8) {
                 ProgressView(value: progress).frame(width: 56)
@@ -1151,7 +1183,7 @@ struct RegionDownloadSheet: View {
                 .frame(minHeight: 44)
             }
         case .downloaded:
-            Label("Ready", systemImage: "checkmark.circle.fill")
+            Label("Ready", systemImage: "checkmark.circle")
                 .font(.badge)
                 .foregroundStyle(Color.atlasMoss)
         case .failed:
