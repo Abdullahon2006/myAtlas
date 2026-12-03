@@ -246,9 +246,12 @@ struct PlaceDetailView: View {
                         systemImage: copiedCoordinates ? "checkmark" : "doc.on.doc"
                     )
                     .font(.coordinate)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(minHeight: 44)
+                    .contentShape(.rect)
                 }
+                // Plain style keeps the readout grey; the default style tints it terracotta at low contrast.
+                .buttonStyle(.plain)
                 .accessibilityLabel("Copy coordinates \(place.coordinate.formattedString)")
             }
             .padding(.horizontal, 8)

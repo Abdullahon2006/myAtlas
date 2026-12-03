@@ -831,7 +831,7 @@ private struct CompactRegionPill: View {
                             .font(.badge)
                             .foregroundStyle(Color.atlasInk)
                         Text(stateLabel)
-                            .font(.figure)
+                            .font(.note)
                             .foregroundStyle(.secondary)
                     }
                 }
