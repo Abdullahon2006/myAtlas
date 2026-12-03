@@ -22,6 +22,8 @@ final class MyAtlasUITests: XCTestCase {
 
     func testInteractiveDemoWalkthrough() {
         let app = XCUIApplication()
+        // Start from a known permission state so recording a walk always shows the system prompt.
+        app.resetAuthorizationStatus(for: .location)
         app.launch()
 
         XCTAssertTrue(app.staticTexts["myatlas"].waitForExistence(timeout: 6))
@@ -62,6 +64,7 @@ final class MyAtlasUITests: XCTestCase {
         let walkButton = app.buttons["Record walk"]
         if walkButton.waitForExistence(timeout: 2) {
             walkButton.tap()
+            allowLocationIfPrompted()
             XCTAssertTrue(app.staticTexts["Recording walk"].waitForExistence(timeout: 3))
             pause(0.9)
 
@@ -161,6 +164,17 @@ final class MyAtlasUITests: XCTestCase {
         app.tabBars.buttons["Offline"].tap()
         XCTAssertTrue(app.navigationBars["Offline"].waitForExistence(timeout: 3))
         pause(1.0)
+    }
+
+    /// Accepts the system location prompt that appears the first time a walk starts.
+    private func allowLocationIfPrompted() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 3) else { return }
+        for label in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
+        }
     }
 
     private func pause(_ seconds: TimeInterval) {
