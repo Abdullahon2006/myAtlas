@@ -295,10 +295,10 @@ final class LocationService: NSObject, ObservableObject {
     private static func defaultRouteTitle() -> String {
         let hour = Calendar.current.component(.hour, from: .now)
         switch hour {
-        case 5..<12: return "Morning Walk"
-        case 12..<17: return "Afternoon Walk"
-        case 17..<21: return "Evening Walk"
-        default: return "Night Walk"
+        case 5..<12: return "Morning walk"
+        case 12..<17: return "Afternoon walk"
+        case 17..<21: return "Evening walk"
+        default: return "Night walk"
         }
     }
 }

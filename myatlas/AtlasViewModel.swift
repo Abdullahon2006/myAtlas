@@ -250,7 +250,7 @@ final class AtlasViewModel: ObservableObject {
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let place = Place(
-            name: cleanName.isEmpty ? "Pinned Place" : cleanName,
+            name: cleanName.isEmpty ? "Pinned place" : cleanName,
             subtitle: cleanSubtitle.isEmpty ? Coordinate(latitude: latitude, longitude: longitude).formattedString : cleanSubtitle,
             latitude: latitude,
             longitude: longitude,
