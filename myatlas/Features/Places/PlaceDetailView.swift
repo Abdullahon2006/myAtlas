@@ -130,12 +130,11 @@ struct PlaceDetailView: View {
                 .sheet(item: $sharePayload) { payload in
                     ShareActivitySheet(items: [payload.url])
                 }
-                .confirmationDialog(
+                .alert(
                     "Delete \"\(place.name)\"?",
-                    isPresented: $isShowingDeleteConfirmation,
-                    titleVisibility: .visible
+                    isPresented: $isShowingDeleteConfirmation
                 ) {
-                    Button("Delete place and media", role: .destructive) {
+                    Button("Delete", role: .destructive) {
                         voiceService.cancelRecording()
                         voiceService.stopPlayback()
                         atlas.delete(place: place)
@@ -209,7 +208,7 @@ struct PlaceDetailView: View {
             )
             .frame(height: 192)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .topTrailing) {
                 Button {
                     showPlaceOnMap(place.id)
                 } label: {
@@ -224,6 +223,8 @@ struct PlaceDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(4)
+                // Floating map control: capped like the Atlas map chrome so it never covers the map.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -370,10 +371,10 @@ struct PlaceDetailView: View {
                             Button(role: .destructive) {
                                 attachmentToDelete = attachment
                             } label: {
-                                Label("Delete Photo", systemImage: "trash")
+                                Label("Delete photo", systemImage: "trash")
                             }
                         }
-                        .accessibilityAction(named: "Delete Photo") {
+                        .accessibilityAction(named: "Delete photo") {
                             attachmentToDelete = attachment
                         }
                         .accessibilityLabel("Open photo added \(attachment.createdAt.formatted(date: .abbreviated, time: .shortened))")
@@ -502,10 +503,9 @@ struct PlaceDetailView: View {
                                     Label("Delete entry", systemImage: "trash")
                                 }
                             } label: {
-                                Image(systemName: "ellipsis")
-                                    .foregroundStyle(.secondary)
-                                    .frame(minWidth: 44, minHeight: 44)
+                                MoreMenuLabel()
                             }
+                            .plainMenuLabel()
                             .accessibilityLabel("Entry actions")
                         }
 
@@ -598,9 +598,10 @@ private struct VoiceAttachmentRow: View {
 
             Spacer()
 
-            Button(role: .destructive, action: onRequestDelete) {
+            // Asks first, so no destructive role and no red until the confirmation.
+            Button(action: onRequestDelete) {
                 Image(systemName: "trash")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Delete voice note")
@@ -645,7 +646,7 @@ private struct FullScreenPhotoViewer: View {
                         Image(systemName: "trash")
                     }
                     .tint(.red)
-                    .accessibilityLabel("Delete Photo")
+                    .accessibilityLabel("Delete photo")
                 }
             }
             .task(id: attachment.id) {
@@ -701,16 +702,17 @@ struct PlaceManagementModifier: ViewModifier {
             .sheet(item: $placeToEdit) { place in
                 EditPlaceSheet(place: place)
             }
-            .confirmationDialog(
+            // An alert, not a confirmation dialog: on iOS 26 and later a dialog becomes a popover
+            // anchored to the whole list, pointing nowhere near the row being deleted.
+            .alert(
                 "Delete \"\(placeToDelete?.name ?? "place")\"?",
                 isPresented: Binding(
                     get: { placeToDelete != nil },
                     set: { if !$0 { placeToDelete = nil } }
                 ),
-                titleVisibility: .visible,
                 presenting: placeToDelete
             ) { place in
-                Button("Delete place and media", role: .destructive) {
+                Button("Delete", role: .destructive) {
                     atlas.delete(place: place)
                     onDeleted?(place)
                     placeToDelete = nil
@@ -776,8 +778,8 @@ struct EditPlaceSheet: View {
                         longitude = min(180, max(-180, coord.longitude))
                     }
                     .frame(height: 152)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    // Full bleed: the section's own rounded corners clip the map, so radii stay nested.
+                    .listRowInsets(EdgeInsets())
                 } header: {
                     Text("Location")
                 } footer: {
