@@ -5,6 +5,31 @@ struct RouteFocusRequest: Equatable {
     let routeID: UUID
 }
 
+struct PlaceFocusRequest: Equatable {
+    let token = UUID()
+    let placeID: UUID
+}
+
+/// Switches to the Atlas tab and centers the map on a saved place, from anywhere in the app.
+struct ShowPlaceOnMapAction {
+    var handler: (UUID) -> Void = { _ in }
+
+    func callAsFunction(_ placeID: UUID) {
+        handler(placeID)
+    }
+}
+
+private struct ShowPlaceOnMapKey: EnvironmentKey {
+    static let defaultValue = ShowPlaceOnMapAction()
+}
+
+extension EnvironmentValues {
+    var showPlaceOnMap: ShowPlaceOnMapAction {
+        get { self[ShowPlaceOnMapKey.self] }
+        set { self[ShowPlaceOnMapKey.self] = newValue }
+    }
+}
+
 struct RegionFocusRequest: Equatable {
     let token = UUID()
     let bounds: RegionBounds
@@ -21,11 +46,17 @@ struct ContentView: View {
     @State private var selectedTab: AtlasTab = .atlas
     @State private var focusedRoute: RouteFocusRequest?
     @State private var focusedRegion: RegionFocusRequest?
+    @State private var focusedPlace: PlaceFocusRequest?
     @State private var isShowingRecoveryAlert = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            AtlasHomeView(selectedTab: $selectedTab, focusedRoute: $focusedRoute, focusedRegion: $focusedRegion)
+            AtlasHomeView(
+                selectedTab: $selectedTab,
+                focusedRoute: $focusedRoute,
+                focusedRegion: $focusedRegion,
+                focusedPlace: $focusedPlace
+            )
                 .tabItem {
                     Label("Atlas", systemImage: "map")
                 }
@@ -44,6 +75,10 @@ struct ContentView: View {
                 .tag(AtlasTab.offline)
         }
         .tint(Color.atlasClay)
+        .environment(\.showPlaceOnMap, ShowPlaceOnMapAction { placeID in
+            focusedPlace = PlaceFocusRequest(placeID: placeID)
+            selectedTab = .atlas
+        })
         .sensoryFeedback(.success, trigger: atlas.lastSaveFeedbackID)
         .onAppear {
             if atlas.recoveryWarning != nil {

@@ -4,6 +4,7 @@ struct HistoryView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @Binding var selectedTab: AtlasTab
     @Binding var focusedRoute: RouteFocusRequest?
+    @Environment(\.showPlaceOnMap) private var showPlaceOnMap
 
     enum HistoryMode: String, CaseIterable, Identifiable {
         case places = "Places"
@@ -25,6 +26,8 @@ struct HistoryView: View {
     @State private var routeToDelete: TravelRoute?
     @State private var editingRoute: TravelRoute?
     @State private var exportedGPXShare: ExportSharePayload?
+    @State private var placeToEdit: Place?
+    @State private var placeToDelete: Place?
 
     private var filteredPlaces: [Place] {
         atlas.filteredPlaces(query: searchText, category: selectedCategory, mediaFilter: selectedFilter)
@@ -69,6 +72,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $searchText, prompt: "Search")
+            .placeManagement(placeToEdit: $placeToEdit, placeToDelete: $placeToDelete)
             .sheet(item: $editingRoute) { route in
                 EditRouteSheet(route: route)
             }
@@ -189,6 +193,35 @@ struct HistoryView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .overlay(alignment: .topTrailing) {
+                            Menu {
+                                PlaceActionButtons(
+                                    place: place,
+                                    onEdit: { placeToEdit = place },
+                                    onDelete: { placeToDelete = place }
+                                )
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.symbol)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(.rect)
+                            }
+                            .accessibilityLabel("Actions for \(place.name)")
+                        }
+                        .contextMenu {
+                            PlaceActionButtons(
+                                place: place,
+                                onEdit: { placeToEdit = place },
+                                onDelete: { placeToDelete = place }
+                            )
+                        }
+                        .accessibilityAction(named: "Show on map") { showPlaceOnMap(place.id) }
+                        .accessibilityAction(named: place.isFavorite ? "Remove from favorites" : "Add to favorites") {
+                            atlas.toggleFavorite(for: place)
+                        }
+                        .accessibilityAction(named: "Edit place") { placeToEdit = place }
+                        .accessibilityAction(named: "Delete place") { placeToDelete = place }
                     }
                 }
             }
@@ -429,6 +462,8 @@ private struct PlaceHistoryRow: View {
                         .font(.rowDetail)
                         .foregroundStyle(.secondary)
                 }
+                // Room for the actions menu that sits over the card's top-trailing corner.
+                .padding(.trailing, 28)
 
                 AdaptiveStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {

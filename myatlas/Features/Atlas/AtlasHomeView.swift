@@ -10,6 +10,7 @@ struct AtlasHomeView: View {
     @Binding var selectedTab: AtlasTab
     @Binding var focusedRoute: RouteFocusRequest?
     @Binding var focusedRegion: RegionFocusRequest?
+    @Binding var focusedPlace: PlaceFocusRequest?
 
     enum AtlasMapStyleOption: String, CaseIterable, Identifiable {
         case standard = "Map"
@@ -44,6 +45,8 @@ struct AtlasHomeView: View {
     @State private var isDeckExpanded = false
     @State private var navigatedPlaceID: UUID?
     @State private var routeNoticeMessage: String?
+    @State private var placeToEdit: Place?
+    @State private var placeToDelete: Place?
 
     private var filteredPlaces: [Place] {
         atlas.recentPlaces.filter { place in
@@ -115,6 +118,11 @@ struct AtlasHomeView: View {
                 }
                 .presentationDetents([.medium])
             }
+            .placeManagement(placeToEdit: $placeToEdit, placeToDelete: $placeToDelete) { deleted in
+                if selectedPlaceID == deleted.id {
+                    selectedPlaceID = nil
+                }
+            }
             .confirmationDialog("Discard this walk?", isPresented: $isShowingDiscardRouteConfirm, titleVisibility: .visible) {
                 Button("Discard walk", role: .destructive) {
                     locationService.discardRouteRecording()
@@ -145,6 +153,11 @@ struct AtlasHomeView: View {
                     focusMap(on: route)
                 }
             }
+            .onChange(of: focusedPlace) { _, request in
+                if let placeID = request?.placeID {
+                    focus(onPlaceID: placeID)
+                }
+            }
             .onChange(of: focusedRegion) { _, request in
                 if let bounds = request?.bounds {
                     selectedPlaceID = nil
@@ -158,7 +171,9 @@ struct AtlasHomeView: View {
                 }
             }
             .onAppear {
-                if let bounds = focusedRegion?.bounds {
+                if let placeID = focusedPlace?.placeID {
+                    focus(onPlaceID: placeID)
+                } else if let bounds = focusedRegion?.bounds {
                     moveCamera(
                         to: MKCoordinateRegion(
                             center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
@@ -518,14 +533,15 @@ struct AtlasHomeView: View {
                         .font(.rowSubtitle)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Button {
                     selectedPlaceID = nil
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.symbolLarge)
-                        .foregroundStyle(.tertiary)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "xmark")
+                        .font(.symbol)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close place preview")
@@ -538,13 +554,40 @@ struct AtlasHomeView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
 
-            AdaptiveStack {
+            AdaptiveStack(spacing: 4) {
                 if place.attachmentCount > 0 {
                     Label("\(place.attachmentCount) attachment\(place.attachmentCount == 1 ? "" : "s")", systemImage: "paperclip")
                         .font(.note)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    atlas.toggleFavorite(for: place)
+                } label: {
+                    Image(systemName: place.isFavorite ? "star.fill" : "star")
+                        .font(.symbol)
+                        .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(place.isFavorite ? "Remove from favorites" : "Add to favorites")
+
+                Menu {
+                    PlaceActionButtons(
+                        place: place,
+                        includesShowOnMap: false,
+                        onEdit: { placeToEdit = place },
+                        onDelete: { placeToDelete = place }
+                    )
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.symbol)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("More actions for \(place.name)")
                 Button {
                     navigatedPlaceID = place.id
                 } label: {
@@ -748,6 +791,13 @@ struct AtlasHomeView: View {
                                 CompactPlaceRow(place: place, previewPhoto: firstPhoto)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                PlaceActionButtons(
+                                    place: place,
+                                    onEdit: { placeToEdit = place },
+                                    onDelete: { placeToDelete = place }
+                                )
+                            }
                         }
                     }
                 }
@@ -771,6 +821,23 @@ struct AtlasHomeView: View {
                 cameraPosition = .region(region)
             }
         }
+    }
+
+    /// Pops any pushed detail, clears a filter that would hide the place, selects its pin and centers on it.
+    private func focus(onPlaceID placeID: UUID) {
+        guard let place = atlas.places.first(where: { $0.id == placeID }) else { return }
+        navigatedPlaceID = nil
+        isDeckExpanded = false
+        if let activeCategoryFilter, activeCategoryFilter != place.category {
+            self.activeCategoryFilter = nil
+        }
+        selectedPlaceID = place.id
+        moveCamera(
+            to: MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude),
+                span: MKCoordinateSpan(latitudeDelta: 0.012, longitudeDelta: 0.012)
+            )
+        )
     }
 
     private func focusMap(on route: TravelRoute) {

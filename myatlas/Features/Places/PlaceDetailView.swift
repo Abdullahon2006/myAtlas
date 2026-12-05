@@ -6,6 +6,7 @@ struct PlaceDetailView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @EnvironmentObject private var voiceService: VoiceRecorderService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showPlaceOnMap) private var showPlaceOnMap
 
     let placeID: UUID
 
@@ -79,6 +80,11 @@ struct PlaceDetailView: View {
                         .accessibilityLabel("Share place")
 
                         Menu {
+                            Button {
+                                showPlaceOnMap(place.id)
+                            } label: {
+                                Label("Show on map", systemImage: "map")
+                            }
                             Button {
                                 isShowingEditSheet = true
                             } label: {
@@ -203,6 +209,22 @@ struct PlaceDetailView: View {
             )
             .frame(height: 192)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    showPlaceOnMap(place.id)
+                } label: {
+                    Label("Open in map", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.badge)
+                        .foregroundStyle(Color.atlasInk)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .floatingChrome(in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 AdaptiveStack(spacing: 8) {
@@ -633,7 +655,86 @@ private struct FullScreenPhotoViewer: View {
     }
 }
 
-private struct EditPlaceSheet: View {
+/// The actions every saved place offers wherever it is listed: map, favorite, edit, delete.
+/// Use inside a `Menu` or `.contextMenu`.
+struct PlaceActionButtons: View {
+    @EnvironmentObject private var atlas: AtlasViewModel
+    @Environment(\.showPlaceOnMap) private var showPlaceOnMap
+
+    let place: Place
+    var includesShowOnMap = true
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        if includesShowOnMap {
+            Button {
+                showPlaceOnMap(place.id)
+            } label: {
+                Label("Show on map", systemImage: "map")
+            }
+        }
+        Button {
+            atlas.toggleFavorite(for: place)
+        } label: {
+            Label(place.isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: place.isFavorite ? "star.slash" : "star")
+        }
+        Button(action: onEdit) {
+            Label("Edit place", systemImage: "pencil")
+        }
+        Divider()
+        Button(role: .destructive, action: onDelete) {
+            Label("Delete place", systemImage: "trash")
+        }
+    }
+}
+
+/// Hosts the edit sheet and delete confirmation for places managed from a list.
+struct PlaceManagementModifier: ViewModifier {
+    @EnvironmentObject private var atlas: AtlasViewModel
+    @Binding var placeToEdit: Place?
+    @Binding var placeToDelete: Place?
+    var onDeleted: ((Place) -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $placeToEdit) { place in
+                EditPlaceSheet(place: place)
+            }
+            .confirmationDialog(
+                "Delete \"\(placeToDelete?.name ?? "place")\"?",
+                isPresented: Binding(
+                    get: { placeToDelete != nil },
+                    set: { if !$0 { placeToDelete = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: placeToDelete
+            ) { place in
+                Button("Delete place and media", role: .destructive) {
+                    atlas.delete(place: place)
+                    onDeleted?(place)
+                    placeToDelete = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    placeToDelete = nil
+                }
+            } message: { _ in
+                Text("This permanently removes the place, its journal entries, photos, and voice notes from this device.")
+            }
+    }
+}
+
+extension View {
+    func placeManagement(
+        placeToEdit: Binding<Place?>,
+        placeToDelete: Binding<Place?>,
+        onDeleted: ((Place) -> Void)? = nil
+    ) -> some View {
+        modifier(PlaceManagementModifier(placeToEdit: placeToEdit, placeToDelete: placeToDelete, onDeleted: onDeleted))
+    }
+}
+
+struct EditPlaceSheet: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @Environment(\.dismiss) private var dismiss
 
