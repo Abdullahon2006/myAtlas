@@ -335,6 +335,11 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         }
 
         func syncAnnotations(on mapView: MLNMapView, places: [Place], selectedPlaceID: UUID?) {
+            // Rebuilding annotations deselects the old ones. Keep those callbacks from clearing the
+            // SwiftUI selection, so editing or favoriting the selected place keeps its card open.
+            isUpdatingSelection = true
+            defer { isUpdatingSelection = false }
+
             if lastRenderedPlaceSignature != places {
                 lastRenderedPlaceSignature = places
                 if let existing = mapView.annotations {
@@ -348,9 +353,6 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
                     mapView.addAnnotations(added)
                 }
             }
-
-            isUpdatingSelection = true
-            defer { isUpdatingSelection = false }
 
             let currentAnnotations = (mapView.annotations ?? []).compactMap { $0 as? AtlasPlaceAnnotation }
             let desired = currentAnnotations.first { $0.placeID == selectedPlaceID }
