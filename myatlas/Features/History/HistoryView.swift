@@ -4,7 +4,10 @@ struct HistoryView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @Binding var selectedTab: AtlasTab
     @Binding var focusedRoute: RouteFocusRequest?
+    /// Pushed place details. ContentView clears it when a place is shown on the map.
+    @Binding var path: [UUID]
     @Environment(\.showPlaceOnMap) private var showPlaceOnMap
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     enum HistoryMode: String, CaseIterable, Identifiable {
         case places = "Places"
@@ -42,7 +45,7 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     Text("A quiet record of where life took you")
@@ -71,6 +74,9 @@ struct HistoryView: View {
             .background(Color.atlasCanvas.ignoresSafeArea())
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: UUID.self) { placeID in
+                PlaceDetailView(placeID: placeID)
+            }
             .searchable(text: $searchText, prompt: "Search")
             .placeManagement(placeToEdit: $placeToEdit, placeToDelete: $placeToDelete)
             .sheet(item: $editingRoute) { route in
@@ -106,7 +112,9 @@ struct HistoryView: View {
 
     private var statsStrip: some View {
         let stats = atlas.summaryStats
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+        // One tile per row at accessibility sizes, so labels never break mid-word.
+        let minimumWidth: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 104
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: 8)], spacing: 8) {
             StatTile(title: "Places", value: "\(stats.totalPlaces)")
             StatTile(title: "Favorites", value: "\(stats.favoritePlaces)")
             StatTile(title: "Walked", value: DistanceFormatting.string(forMeters: stats.totalRouteDistanceMeters))
@@ -181,19 +189,18 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading(title: group.title)
 
-                    ForEach(Array(group.places.enumerated()), id: \.element.id) { index, place in
-                        NavigationLink {
-                            PlaceDetailView(placeID: place.id)
-                        } label: {
+                    ForEach(group.places) { place in
+                        NavigationLink(value: place.id) {
                             PlaceHistoryRow(
                                 place: place,
                                 attachments: attachmentsByPlace[place.id] ?? [],
-                                entryCount: entryCountByPlace[place.id] ?? 0,
-                                isLastInGroup: index == group.places.count - 1
+                                entryCount: entryCountByPlace[place.id] ?? 0
                             )
                         }
                         .buttonStyle(.plain)
                         .overlay(alignment: .topTrailing) {
+                            // Sits on the card's first line: 4pt in from the corner puts the glyph's
+                            // center on the badge row and its trailing edge on the card's 16pt padding.
                             Menu {
                                 PlaceActionButtons(
                                     place: place,
@@ -201,12 +208,10 @@ struct HistoryView: View {
                                     onDelete: { placeToDelete = place }
                                 )
                             } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.symbol)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(.rect)
+                                MoreMenuLabel()
                             }
+                            .plainMenuLabel()
+                            .padding(4)
                             .accessibilityLabel("Actions for \(place.name)")
                         }
                         .contextMenu {
@@ -258,7 +263,8 @@ struct HistoryView: View {
                                 .font(.rowDetail)
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer()
+                        .layoutPriority(1)
+                        Spacer(minLength: 0)
                         Menu {
                             Button {
                                 focusedRoute = RouteFocusRequest(routeID: route.id)
@@ -283,15 +289,13 @@ struct HistoryView: View {
                                 Label("Delete route", systemImage: "trash")
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.symbol)
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, minHeight: 44)
+                            MoreMenuLabel()
                         }
+                        .plainMenuLabel()
                         .accessibilityLabel("Actions for \(route.title)")
                     }
 
-                    Text("\(DistanceFormatting.string(forMeters: route.totalDistanceMeters)) · \(VoiceRecorderService.formattedDuration(route.duration)) · \(route.points.count) points")
+                    Text("\(DistanceFormatting.string(forMeters: route.totalDistanceMeters)) · \(VoiceRecorderService.formattedDuration(route.duration)) · \(route.points.count) point\(route.points.count == 1 ? "" : "s")")
                         .font(.figure)
                         .foregroundStyle(Color.atlasInk)
 
@@ -306,10 +310,8 @@ struct HistoryView: View {
                         selectedTab = .atlas
                     } label: {
                         Label("Show on map", systemImage: "map")
-                            .font(.badge)
-                            .frame(minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                 }
                 .padding(16)
                 .cardSurface(cornerRadius: 16)
@@ -418,7 +420,6 @@ private struct PlaceHistoryRow: View {
     let place: Place
     let attachments: [PlaceAttachment]
     let entryCount: Int
-    let isLastInGroup: Bool
 
     private var firstPhoto: PlaceAttachment? {
         attachments.first { $0.kind == .photo }
@@ -433,89 +434,73 @@ private struct PlaceHistoryRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 4) {
-                Circle()
-                    .fill(place.category.tintColor)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 20)
-                if !isLastInGroup {
-                    Rectangle()
-                        .fill(Color.atlasMist)
-                        .frame(width: 2)
-                        .frame(maxHeight: .infinity)
+        VStack(alignment: .leading, spacing: 8) {
+            AdaptiveStack(spacing: 8) {
+                CategoryBadge(category: place.category)
+                if let rating = place.rating, rating > 0 {
+                    Text("\(rating)/5")
+                        .font(.figure)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Rated \(rating) out of 5")
                 }
+                Spacer()
+                Text(place.visitedAt, format: .dateTime.month(.abbreviated).day())
+                    .font(.rowDetail)
+                    .foregroundStyle(.secondary)
             }
-            .accessibilityHidden(true)
+            // Room for the actions menu that sits over the card's top-trailing corner.
+            .padding(.trailing, 28)
 
-            VStack(alignment: .leading, spacing: 8) {
-                AdaptiveStack(spacing: 8) {
-                    CategoryBadge(category: place.category)
-                    if let rating = place.rating, rating > 0 {
-                        Text("\(rating)/5")
-                            .font(.figure)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Rated \(rating) out of 5")
+            AdaptiveStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(place.name)
+                            .font(.rowTitle)
+                            .foregroundStyle(Color.atlasInk)
+                        if place.isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(.symbolCompact)
+                                .foregroundStyle(Color.atlasAmber)
+                                .accessibilityLabel("Favorite")
+                        }
                     }
-                    Spacer()
-                    Text(place.visitedAt, format: .dateTime.month(.abbreviated).day())
-                        .font(.rowDetail)
+                    Text(place.subtitle)
+                        .font(.rowSubtitle)
                         .foregroundStyle(.secondary)
                 }
-                // Room for the actions menu that sits over the card's top-trailing corner.
-                .padding(.trailing, 28)
-
-                AdaptiveStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(place.name)
-                                .font(.rowTitle)
-                                .foregroundStyle(Color.atlasInk)
-                            if place.isFavorite {
-                                Image(systemName: "star.fill")
-                                    .font(.symbolCompact)
-                                    .foregroundStyle(Color.atlasAmber)
-                                    .accessibilityLabel("Favorite")
-                            }
-                        }
-                        Text(place.subtitle)
-                            .font(.rowSubtitle)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let firstPhoto {
-                        AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 8)
-                            .frame(width: 56, height: 56)
-                    }
-                }
-
-                if let note = place.note, !note.isEmpty {
-                    Text(note)
-                        .font(.rowSubtitle)
-                        .foregroundStyle(Color.atlasInk)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                }
-
-                if photoCount > 0 || voiceCount > 0 || entryCount > 0 {
-                    AdaptiveStack(spacing: 12) {
-                        if photoCount > 0 {
-                            Label("\(photoCount) photo\(photoCount == 1 ? "" : "s")", systemImage: "photo")
-                        }
-                        if voiceCount > 0 {
-                            Label("\(voiceCount) voice note\(voiceCount == 1 ? "" : "s")", systemImage: "waveform")
-                        }
-                        if entryCount > 0 {
-                            Label("\(entryCount) entr\(entryCount == 1 ? "y" : "ies")", systemImage: "book.closed")
-                        }
-                    }
-                    .font(.note)
-                    .foregroundStyle(.secondary)
+                Spacer()
+                if let firstPhoto {
+                    AttachmentThumbnailView(attachment: firstPhoto, cornerRadius: 8)
+                        .frame(width: 56, height: 56)
                 }
             }
-            .padding(16)
-            .cardSurface(cornerRadius: 16)
+
+            if let note = place.note, !note.isEmpty {
+                Text(note)
+                    .font(.rowSubtitle)
+                    .foregroundStyle(Color.atlasInk)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+            }
+
+            if photoCount > 0 || voiceCount > 0 || entryCount > 0 {
+                AdaptiveStack(spacing: 12) {
+                    if photoCount > 0 {
+                        Label("\(photoCount) photo\(photoCount == 1 ? "" : "s")", systemImage: "photo")
+                    }
+                    if voiceCount > 0 {
+                        Label("\(voiceCount) voice note\(voiceCount == 1 ? "" : "s")", systemImage: "waveform")
+                    }
+                    if entryCount > 0 {
+                        Label("\(entryCount) entr\(entryCount == 1 ? "y" : "ies")", systemImage: "book.closed")
+                    }
+                }
+                .font(.note)
+                .foregroundStyle(.secondary)
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .cardSurface(cornerRadius: 16)
         .accessibilityElement(children: .combine)
     }
 }

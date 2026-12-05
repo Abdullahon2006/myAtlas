@@ -47,6 +47,7 @@ struct ContentView: View {
     @State private var focusedRoute: RouteFocusRequest?
     @State private var focusedRegion: RegionFocusRequest?
     @State private var focusedPlace: PlaceFocusRequest?
+    @State private var historyPath: [UUID] = []
     @State private var isShowingRecoveryAlert = false
 
     var body: some View {
@@ -62,7 +63,7 @@ struct ContentView: View {
                 }
                 .tag(AtlasTab.atlas)
 
-            HistoryView(selectedTab: $selectedTab, focusedRoute: $focusedRoute)
+            HistoryView(selectedTab: $selectedTab, focusedRoute: $focusedRoute, path: $historyPath)
                 .tabItem {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
@@ -78,6 +79,8 @@ struct ContentView: View {
         .environment(\.showPlaceOnMap, ShowPlaceOnMapAction { placeID in
             focusedPlace = PlaceFocusRequest(placeID: placeID)
             selectedTab = .atlas
+            // Pop a place detail pushed from History, so returning there shows the list.
+            historyPath = []
         })
         .sensoryFeedback(.success, trigger: atlas.lastSaveFeedbackID)
         .onAppear {
