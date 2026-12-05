@@ -61,6 +61,47 @@ private struct CardSurfaceModifier: ViewModifier {
     }
 }
 
+/// Compact secondary action: ink label on the neutral field fill.
+/// One style for every small in-card action (Download, Show on map, Pause) so they read as a set.
+struct QuietButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.badge)
+            .lineLimit(1)
+            .foregroundStyle(Color.atlasInk)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+    }
+}
+
+extension ButtonStyle where Self == QuietButtonStyle {
+    static var quiet: QuietButtonStyle { QuietButtonStyle() }
+}
+
+/// The ellipsis that opens a row's actions menu. Grey like the other row glyphs, with a 44pt target.
+struct MoreMenuLabel: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.symbol)
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+}
+
+extension Menu {
+    /// Keeps the menu label in its own colors instead of the app accent.
+    func plainMenuLabel() -> some View {
+        menuStyle(.button).buttonStyle(.plain)
+    }
+}
+
 /// Section header with optional interactive action button (>= 44 pt hit target).
 struct SectionHeading: View {
     let title: String

@@ -265,12 +265,12 @@ public enum PlaceCategory: String, Codable, CaseIterable, Identifiable, Sendable
 
     public var systemImage: String {
         switch self {
-        case .viewpoint: "binoculars.fill"
+        case .viewpoint: "binoculars"
         case .food: "fork.knife"
-        case .nature: "leaf.fill"
-        case .culture: "building.columns.fill"
-        case .stay: "bed.double.fill"
-        case .gem: "diamond.fill"
+        case .nature: "leaf"
+        case .culture: "building.columns"
+        case .stay: "bed.double"
+        case .gem: "diamond"
         case .note: "mappin.and.ellipse"
         }
     }

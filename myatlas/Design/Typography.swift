@@ -41,8 +41,9 @@ extension Font {
 
     // MARK: Figures
 
-    /// Survey-style readout for measurements: coordinates, distances, durations, sizes and counts.
-    static let figure = Font.system(.footnote, design: .monospaced)
+    /// Readout for measurements: coordinates, distances, durations, sizes and counts.
+    /// Tabular digits keep columns of numbers steady without switching to a typewriter face.
+    static let figure = Font.footnote.monospacedDigit()
     /// Coordinates use the same readout as every other measurement.
     static let coordinate = figure
     /// Large figure on a stat tile.
