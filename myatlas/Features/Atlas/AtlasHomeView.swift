@@ -55,6 +55,16 @@ struct AtlasHomeView: View {
         }
     }
 
+    /// Your regions, or two Istanbul packs to start with when none are saved yet.
+    private var deckRegions: [AtlasRegion] {
+        if atlas.regions.isEmpty {
+            return AtlasCatalog.regions.filter {
+                $0.slug == "tr-istanbul-core" || $0.slug == "tr-istanbul-metro"
+            }
+        }
+        return Array(atlas.regions.prefix(3))
+    }
+
     private var selectedPlace: Place? {
         guard let selectedPlaceID else { return nil }
         return atlas.places.first { $0.id == selectedPlaceID }
@@ -67,17 +77,25 @@ struct AtlasHomeView: View {
                     .ignoresSafeArea(edges: .top)
 
                 VStack(spacing: 8) {
-                    topFloatingBar
-                    categoryFilterStrip
+                    // Chrome floating over the map stops growing at the largest standard size,
+                    // as system map controls do, so the map stays visible at accessibility sizes.
+                    Group {
+                        topFloatingBar
+                        categoryFilterStrip
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     Spacer()
 
-                    if locationService.isRecordingRoute {
-                        routeRecordingHUD
-                    } else if let selectedPlace {
-                        selectedPlaceCard(selectedPlace)
-                    }
+                    Group {
+                        if locationService.isRecordingRoute {
+                            routeRecordingHUD
+                        } else if let selectedPlace {
+                            selectedPlaceCard(selectedPlace)
+                        }
 
-                    bottomDeck
+                        bottomDeck
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
@@ -97,6 +115,8 @@ struct AtlasHomeView: View {
                     )
                 }
                 .presentationDetents([.medium, .large])
+                // Opaque, so text keeps its contrast instead of sitting on glass over the map.
+                .presentationBackground(Color.atlasCanvas)
             }
             .sheet(isPresented: $isShowingPlaceSheet) {
                 AddPlaceSheet(initialCoordinate: placeCoordinateForSheet)
@@ -117,6 +137,7 @@ struct AtlasHomeView: View {
                     }
                 }
                 .presentationDetents([.medium])
+                .presentationBackground(Color.atlasCanvas)
             }
             .placeManagement(placeToEdit: $placeToEdit, placeToDelete: $placeToDelete) { deleted in
                 if selectedPlaceID == deleted.id {
@@ -288,6 +309,8 @@ struct AtlasHomeView: View {
                         .font(.figure)
                         .foregroundStyle(.secondary)
                 }
+                .lineLimit(1)
+                .fixedSize()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -423,95 +446,106 @@ struct AtlasHomeView: View {
 
     private var routeRecordingHUD: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AdaptiveStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Circle()
-                        .fill(locationService.isRoutePaused ? Color.secondary : Color.atlasClay)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    Text(locationService.isRoutePaused ? "Walk paused" : "Recording walk")
-                        .font(.rowTitle)
-                        .foregroundStyle(Color.atlasInk)
+                    recordingStatus
+                    Spacer(minLength: 8)
+                    recordingDuration
                 }
-                Spacer()
-                Text(VoiceRecorderService.formattedDuration(locationService.elapsedRecordingSeconds))
-                    .font(.figure)
-                    .foregroundStyle(Color.atlasInk)
+                VStack(alignment: .leading, spacing: 4) {
+                    recordingStatus
+                    recordingDuration
+                }
             }
 
-            Text("\(DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters)) · \(locationService.recordedPoints.count) GPS points")
+            Text("\(DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters)) · \(locationService.recordedPoints.count) GPS point\(locationService.recordedPoints.count == 1 ? "" : "s")")
                 .font(.figure)
                 .foregroundStyle(.secondary)
 
-            AdaptiveStack(spacing: 8) {
-                Button {
-                    if locationService.isRoutePaused {
-                        locationService.resumeRouteRecording()
-                    } else {
-                        locationService.pauseRouteRecording()
-                    }
-                } label: {
-                    Label(locationService.isRoutePaused ? "Resume" : "Pause", systemImage: locationService.isRoutePaused ? "play" : "pause")
-                        .font(.badge)
-                        .lineLimit(1)
-                        .foregroundStyle(Color.atlasInk)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
+            // One row when it fits; otherwise Finish drops to its own line, then everything stacks.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    recordingControls
+                    Spacer(minLength: 8)
+                    finishWalkButton
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    placeCoordinateForSheet = locationService.currentCoordinate
-                    isShowingPlaceSheet = true
-                } label: {
-                    Label("Pin here", systemImage: "mappin.and.ellipse")
-                        .font(.badge)
-                        .lineLimit(1)
-                        .foregroundStyle(Color.atlasInk)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { recordingControls }
+                    finishWalkButton
                 }
-                .buttonStyle(.plain)
-
-                Button(role: .destructive) {
-                    isShowingDiscardRouteConfirm = true
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.symbolCompact)
-                        .frame(minWidth: 36, minHeight: 36)
-                        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(.rect)
+                VStack(alignment: .leading, spacing: 8) {
+                    recordingControls
+                    finishWalkButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Discard walk")
-
-                Spacer()
-
-                Button {
-                    isShowingFinishRouteSheet = true
-                } label: {
-                    Text("Finish")
-                        .font(.badge.weight(.semibold))
-                        .lineLimit(1)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 36)
-                        .background(Color.atlasPrimaryButton, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
             }
         }
         .padding(12)
         .cardSurface(cornerRadius: 20)
+    }
+
+    private var recordingStatus: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(locationService.isRoutePaused ? Color.secondary : Color.atlasClay)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(locationService.isRoutePaused ? "Walk paused" : "Recording walk")
+                .font(.rowTitle)
+                .foregroundStyle(Color.atlasInk)
+        }
+    }
+
+    private var recordingDuration: some View {
+        Text(VoiceRecorderService.formattedDuration(locationService.elapsedRecordingSeconds))
+            .font(.figure)
+            .foregroundStyle(Color.atlasInk)
+    }
+
+    @ViewBuilder
+    private var recordingControls: some View {
+        Button {
+            if locationService.isRoutePaused {
+                locationService.resumeRouteRecording()
+            } else {
+                locationService.pauseRouteRecording()
+            }
+        } label: {
+            Label(locationService.isRoutePaused ? "Resume" : "Pause", systemImage: locationService.isRoutePaused ? "play" : "pause")
+        }
+        .buttonStyle(.quiet)
+
+        Button {
+            placeCoordinateForSheet = locationService.currentCoordinate
+            isShowingPlaceSheet = true
+        } label: {
+            Label("Pin here", systemImage: "mappin.and.ellipse")
+        }
+        .buttonStyle(.quiet)
+
+        Button(role: .destructive) {
+            isShowingDiscardRouteConfirm = true
+        } label: {
+            Image(systemName: "trash")
+        }
+        .buttonStyle(.quiet)
+        .accessibilityLabel("Discard walk")
+    }
+
+    private var finishWalkButton: some View {
+        Button {
+            isShowingFinishRouteSheet = true
+        } label: {
+            Text("Finish")
+                .font(.badge.weight(.semibold))
+                .lineLimit(1)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 32)
+                .background(Color.atlasPrimaryButton, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Selected Pin Preview
@@ -554,82 +588,153 @@ struct AtlasHomeView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
 
-            AdaptiveStack(spacing: 4) {
-                if place.attachmentCount > 0 {
-                    Label("\(place.attachmentCount) attachment\(place.attachmentCount == 1 ? "" : "s")", systemImage: "paperclip")
-                        .font(.note)
-                        .foregroundStyle(.secondary)
+            // One row when it fits; at large text sizes View details drops below the glyph buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    attachmentsLabel(for: place)
+                    Spacer(minLength: 0)
+                    previewCardControls(for: place)
+                    viewDetailsButton(for: place)
                 }
-                Spacer()
-                Button {
-                    atlas.toggleFavorite(for: place)
-                } label: {
-                    Image(systemName: place.isFavorite ? "star.fill" : "star")
-                        .font(.symbol)
-                        .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
+                VStack(alignment: .leading, spacing: 4) {
+                    attachmentsLabel(for: place)
+                    previewCardControls(for: place)
+                    viewDetailsButton(for: place)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(place.isFavorite ? "Remove from favorites" : "Add to favorites")
-
-                Menu {
-                    PlaceActionButtons(
-                        place: place,
-                        includesShowOnMap: false,
-                        onEdit: { placeToEdit = place },
-                        onDelete: { placeToDelete = place }
-                    )
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.symbol)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel("More actions for \(place.name)")
-                Button {
-                    navigatedPlaceID = place.id
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("View details")
-                            .font(.badge)
-                        Image(systemName: "chevron.right")
-                            .font(.symbolCompact)
-                            .accessibilityHidden(true)
-                    }
-                    .lineLimit(1)
-                    .foregroundStyle(Color.atlasSelectedForeground)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 36)
-                    .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
             }
         }
         .padding(12)
         .cardSurface(cornerRadius: 20)
     }
 
+    @ViewBuilder
+    private func attachmentsLabel(for place: Place) -> some View {
+        if place.attachmentCount > 0 {
+            Label("\(place.attachmentCount) attachment\(place.attachmentCount == 1 ? "" : "s")", systemImage: "paperclip")
+                .font(.note)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func previewCardControls(for place: Place) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                atlas.toggleFavorite(for: place)
+            } label: {
+                Image(systemName: place.isFavorite ? "star.fill" : "star")
+                    .font(.symbol)
+                    .foregroundStyle(place.isFavorite ? Color.atlasAmber : Color.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(place.isFavorite ? "Remove from favorites" : "Add to favorites")
+
+            Menu {
+                PlaceActionButtons(
+                    place: place,
+                    includesShowOnMap: false,
+                    onEdit: { placeToEdit = place },
+                    onDelete: { placeToDelete = place }
+                )
+            } label: {
+                MoreMenuLabel()
+            }
+            .plainMenuLabel()
+            .accessibilityLabel("More actions for \(place.name)")
+        }
+    }
+
+    private func viewDetailsButton(for place: Place) -> some View {
+        Button {
+            navigatedPlaceID = place.id
+        } label: {
+            HStack(spacing: 4) {
+                Text("View details")
+                    .font(.badge)
+                Image(systemName: "chevron.right")
+                    .font(.symbolCompact)
+                    .accessibilityHidden(true)
+            }
+            .lineLimit(1)
+            .foregroundStyle(Color.atlasSelectedForeground)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 32)
+            .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Bottom Deck
 
+    /// Explore, Walk and Save place. One row when it fits; at large text sizes Save place
+    /// drops to its own line, then everything stacks, without a spacer stretching vertically.
     private var bottomActionRow: some View {
-        AdaptiveStack(spacing: 8) {
-            Button {
-                if reduceMotion {
-                    isDeckExpanded.toggle()
-                } else {
-                    withAnimation(.smooth(duration: 0.22)) {
-                        isDeckExpanded.toggle()
-                    }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                exploreButton
+                Spacer(minLength: 4)
+                walkButton
+                savePlaceButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    exploreButton
+                    Spacer(minLength: 4)
+                    walkButton
                 }
+                savePlaceButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                exploreButton
+                walkButton
+                savePlaceButton
+            }
+        }
+    }
+
+    private var exploreButton: some View {
+        Button {
+            if reduceMotion {
+                isDeckExpanded.toggle()
+            } else {
+                withAnimation(.smooth(duration: 0.22)) {
+                    isDeckExpanded.toggle()
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isDeckExpanded ? "chevron.down" : "chevron.up")
+                    .font(.symbolCompact)
+                Text(isDeckExpanded ? "Hide" : "Explore")
+                    .font(.badge)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(Color.atlasInk)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 40)
+            .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isDeckExpanded ? "Hide places and regions" : "Show places and regions")
+    }
+
+    @ViewBuilder
+    private var walkButton: some View {
+        if !locationService.isRecordingRoute {
+            Button {
+                _ = locationService.startRouteRecording()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: isDeckExpanded ? "chevron.down" : "chevron.up")
+                    Image(systemName: "figure.walk")
                         .font(.symbolCompact)
-                    Text(isDeckExpanded ? "Hide" : "Explore")
+                    Text("Walk")
                         .font(.badge)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -642,33 +747,14 @@ struct AtlasHomeView: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isDeckExpanded ? "Hide places and regions" : "Show places and regions")
+            .accessibilityLabel("Record walk")
+        }
+    }
 
-            Spacer(minLength: 4)
-
-            if !locationService.isRecordingRoute {
-                Button {
-                    _ = locationService.startRouteRecording()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "figure.walk")
-                            .font(.symbolCompact)
-                        Text("Walk")
-                            .font(.badge)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(Color.atlasInk)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
-                    .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Record walk")
-            }
-
+    /// Hidden while a walk records: Pin here covers it, and Finish is that screen's primary action.
+    @ViewBuilder
+    private var savePlaceButton: some View {
+        if !locationService.isRecordingRoute {
             Button {
                 placeCoordinateForSheet = visibleRegion.map {
                     Coordinate(latitude: $0.center.latitude, longitude: $0.center.longitude)
@@ -687,7 +773,6 @@ struct AtlasHomeView: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 40)
                 .background(Color.atlasPrimaryButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
@@ -699,113 +784,86 @@ struct AtlasHomeView: View {
     @ViewBuilder
     private var bottomDeck: some View {
         if isDeckExpanded {
-            VStack(alignment: .leading, spacing: 12) {
-                bottomActionRow
-
-                Divider()
-
-                SectionHeading(title: "Offline regions", actionTitle: "Manage") {
-                    selectedTab = .offline
-                }
-
-                if atlas.regions.isEmpty {
-                    let featuredIstanbul = AtlasCatalog.regions.filter {
-                        $0.slug == "tr-istanbul-core" || $0.slug == "tr-istanbul-metro"
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(featuredIstanbul) { region in
-                                CompactRegionPill(region: region) {
-                                    if let bounds = region.bounds {
-                                        moveCamera(
-                                            to: MKCoordinateRegion(
-                                                center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
-                                                span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                            Button {
-                                isShowingRegionSheet = true
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text("All regions")
-                                        .font(.badge)
-                                    Text("\(AtlasCatalog.regions.count)")
-                                        .font(.figure)
-                                        .opacity(0.7)
-                                }
-                                .foregroundStyle(Color.atlasClay)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 52)
-                                .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(atlas.regions) { region in
-                                CompactRegionPill(region: region) {
-                                    if let bounds = region.bounds {
-                                        moveCamera(
-                                            to: MKCoordinateRegion(
-                                                center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
-                                                span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                SectionHeading(title: "Recent places", actionTitle: "See all") {
-                    selectedTab = .history
-                }
-
-                if filteredPlaces.isEmpty {
-                    HStack {
-                        Text("No places in this category")
-                            .font(.rowSubtitle)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if activeCategoryFilter != nil {
-                            Button("Clear filter") {
-                                activeCategoryFilter = nil
-                            }
-                            .font(.badge)
-                            .frame(minHeight: 44)
-                        }
-                    }
-                } else {
-                    VStack(spacing: 4) {
-                        ForEach(filteredPlaces.prefix(2)) { place in
-                            let firstPhoto = atlas.attachments(for: place.id).first { $0.kind == .photo }
-                            Button {
-                                navigatedPlaceID = place.id
-                            } label: {
-                                CompactPlaceRow(place: place, previewPhoto: firstPhoto)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                PlaceActionButtons(
-                                    place: place,
-                                    onEdit: { placeToEdit = place },
-                                    onDelete: { placeToDelete = place }
-                                )
-                            }
-                        }
-                    }
-                }
+            // Scrolls only when the content is taller than the room left, as at accessibility sizes.
+            ViewThatFits(in: .vertical) {
+                deckContent
+                ScrollView { deckContent }
+                    .scrollBounceBehavior(.basedOnSize)
             }
             .padding(12)
             .cardSurface(cornerRadius: 20)
         } else {
             bottomActionRow
+        }
+    }
+
+    private var deckContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            bottomActionRow
+
+            Divider()
+
+            SectionHeading(title: "Offline regions", actionTitle: atlas.regions.isEmpty ? "All regions" : "Manage") {
+                if atlas.regions.isEmpty {
+                    isShowingRegionSheet = true
+                } else {
+                    selectedTab = .offline
+                }
+            }
+
+            VStack(spacing: 4) {
+                ForEach(deckRegions) { region in
+                    CompactRegionRow(region: region) {
+                        if let bounds = region.bounds {
+                            moveCamera(
+                                to: MKCoordinateRegion(
+                                    center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
+                                    span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            SectionHeading(title: "Recent places", actionTitle: "See all") {
+                selectedTab = .history
+            }
+
+            if filteredPlaces.isEmpty {
+                HStack {
+                    Text("No places in this category")
+                        .font(.rowSubtitle)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if activeCategoryFilter != nil {
+                        Button("Clear filter") {
+                            activeCategoryFilter = nil
+                        }
+                        .font(.badge)
+                        .frame(minHeight: 44)
+                    }
+                }
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(filteredPlaces.prefix(2)) { place in
+                        let firstPhoto = atlas.attachments(for: place.id).first { $0.kind == .photo }
+                        Button {
+                            navigatedPlaceID = place.id
+                        } label: {
+                            CompactPlaceRow(place: place, previewPhoto: firstPhoto)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            PlaceActionButtons(
+                                place: place,
+                                onEdit: { placeToEdit = place },
+                                onDelete: { placeToDelete = place }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -881,75 +939,61 @@ private struct PlaceMapPin: View {
     }
 }
 
-private struct CompactRegionPill: View {
+/// Region row for the Explore deck. Same icon tile, text column and height as `CompactPlaceRow`,
+/// so the two lists share one leading edge.
+private struct CompactRegionRow: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     let region: AtlasRegion
     let onTap: () -> Void
 
     var body: some View {
-        AdaptiveStack(spacing: 8) {
+        AdaptiveStack(spacing: 12) {
             Button(action: onTap) {
-                HStack(spacing: 8) {
-                    Image(systemName: iconName)
-                        .font(.symbol)
-                        .foregroundStyle(iconColor)
+                HStack(spacing: 12) {
+                    IconTile(systemImage: iconName)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(region.name)
-                            .font(.badge)
+                            .font(.rowTitle)
                             .foregroundStyle(Color.atlasInk)
+                            .lineLimit(2)
                         Text(stateLabel)
-                            .font(.note)
-                            .foregroundStyle(.secondary)
+                            .font(.rowSubtitle)
+                            .foregroundStyle(stateColor)
                     }
+                    Spacer(minLength: 0)
                 }
-                .frame(minHeight: 44)
+                .padding(.vertical, 4)
+                .frame(minHeight: 48)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .accessibilityHint("Shows this region on the map")
 
-            if case .downloading(let progress) = region.downloadState {
-                ProgressView(value: progress)
-                    .frame(width: 32)
-                Button {
+            if case .downloading = region.downloadState {
+                Button("Cancel") {
                     atlas.cancelDownload(for: region)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
                 }
+                .buttonStyle(.quiet)
                 .accessibilityLabel("Cancel \(region.name) download")
             } else if case .available = region.downloadState {
-                Button {
+                Button("Download") {
                     atlas.download(region: region)
-                } label: {
-                    Text("Get")
-                        .font(.badge)
-                        .foregroundStyle(Color.atlasSelectedForeground)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 28)
-                        .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.quiet)
+                .accessibilityLabel("Download \(region.name)")
             } else if case .failed = region.downloadState {
-                Button {
+                Button("Retry") {
                     atlas.download(region: region)
-                } label: {
-                    Text("Retry")
-                        .font(.badge)
-                        .foregroundStyle(Color.atlasClay)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 28)
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.atlasHairline))
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.quiet)
+                .accessibilityLabel("Retry \(region.name) download")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(Color.atlasFieldFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private var stateColor: Color {
+        if case .failed = region.downloadState { return Color.atlasClay }
+        return Color.secondary
     }
 
     private var iconName: String {
@@ -958,14 +1002,6 @@ private struct CompactRegionPill: View {
         case .downloading: "arrow.down.circle"
         case .downloaded: "checkmark.circle"
         case .failed: "exclamationmark.triangle"
-        }
-    }
-
-    private var iconColor: Color {
-        switch region.downloadState {
-        case .available, .downloading: Color.secondary
-        case .downloaded: Color.atlasMoss
-        case .failed: Color.atlasClay
         }
     }
 
@@ -1018,7 +1054,7 @@ private struct CompactPlaceRow: View {
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 4)
-        .frame(minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -1234,33 +1270,27 @@ struct RegionDownloadSheet: View {
             Button("Download") {
                 atlas.download(region: region)
             }
-            .buttonStyle(.borderless)
-            .font(.badge)
-            .foregroundStyle(Color.atlasSelectedForeground)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(Color.atlasSelectedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .frame(minHeight: 44)
+            .buttonStyle(.quiet)
+            .accessibilityLabel("Download \(region.name)")
         case .downloading(let progress):
             HStack(spacing: 8) {
                 ProgressView(value: progress).frame(width: 56)
                 Button("Cancel") {
                     atlas.cancelDownload(for: region)
                 }
-                .buttonStyle(.borderless)
-                .font(.badge)
-                .frame(minHeight: 44)
+                .buttonStyle(.quiet)
+                .accessibilityLabel("Cancel \(region.name) download")
             }
         case .downloaded:
             Label("Ready", systemImage: "checkmark.circle")
                 .font(.badge)
-                .foregroundStyle(Color.atlasMoss)
+                .foregroundStyle(.secondary)
         case .failed:
             Button("Retry") {
                 atlas.download(region: region)
             }
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
+            .buttonStyle(.quiet)
+            .accessibilityLabel("Retry \(region.name) download")
         }
     }
 }
