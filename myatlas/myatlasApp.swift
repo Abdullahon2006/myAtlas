@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct MyAtlasApp: App {
@@ -9,6 +10,19 @@ struct MyAtlasApp: App {
 
     init() {
         MapLibreRuntime.configureIfNeeded()
+        Self.configureNavigationTitles()
+    }
+
+    /// Navigation titles in medium weight, like the rest of the type scale, still sized by Dynamic Type.
+    private static func configureNavigationTitles() {
+        let bar = UINavigationBar.appearance()
+        // 34 and 17 are the large title and headline sizes at the default text size.
+        bar.largeTitleTextAttributes = [
+            .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 34, weight: .medium))
+        ]
+        bar.titleTextAttributes = [
+            .font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 17, weight: .medium))
+        ]
     }
 
     var body: some Scene {
