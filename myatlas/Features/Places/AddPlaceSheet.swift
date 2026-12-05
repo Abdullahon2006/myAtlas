@@ -138,32 +138,27 @@ struct AddPlaceSheet: View {
                 applyCoordinate(tapped, fillSubtitleIfEmpty: true)
             }
             .frame(height: 168)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            // Full bleed: the section's own rounded corners clip the map, so radii stay nested.
+            .listRowInsets(EdgeInsets())
 
-            AdaptiveStack(spacing: 8) {
-                Button {
-                    Task {
-                        if let coord = await locationService.requestCurrentCoordinate() {
-                            applyCoordinate(coord, fillSubtitleIfEmpty: true)
-                        }
+            Button {
+                Task {
+                    if let coord = await locationService.requestCurrentCoordinate() {
+                        applyCoordinate(coord, fillSubtitleIfEmpty: true)
                     }
-                } label: {
-                    Label(
-                        locationService.isRequestingLocation ? "Locating…" : "Use my location",
-                        systemImage: "location.fill"
-                    )
-                    .frame(minHeight: 44)
                 }
-                .buttonStyle(.borderless)
-                .disabled(locationService.isRequestingLocation)
-
-                Spacer()
-
-                Text(Coordinate(latitude: clampedLatitude, longitude: clampedLongitude).formattedString)
-                    .font(.coordinate)
-                    .foregroundStyle(.secondary)
+            } label: {
+                // Icon and text laid out by hand: at accessibility sizes a Label here clipped its title.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "location")
+                        .accessibilityHidden(true)
+                    Text(locationService.isRequestingLocation ? "Locating…" : "Use my location")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
+            .buttonStyle(.borderless)
+            .disabled(locationService.isRequestingLocation)
 
             if let locationError = locationService.locationErrorMessage {
                 Text(locationError)
@@ -217,7 +212,7 @@ struct AddPlaceSheet: View {
                 }
             }
 
-            DisclosureGroup("Enter coordinates", isExpanded: $showManualCoordinates) {
+            DisclosureGroup(isExpanded: $showManualCoordinates) {
                 HStack {
                     Text("Latitude")
                     Spacer()
@@ -239,6 +234,12 @@ struct AddPlaceSheet: View {
                             if !newValue.isFinite { longitude = 0 }
                             longitude = min(180, max(-180, longitude))
                         }
+                }
+            } label: {
+                // The pin's coordinates; expand to type them in.
+                LabeledContent("Coordinates") {
+                    Text(Coordinate(latitude: clampedLatitude, longitude: clampedLongitude).formattedString)
+                        .font(.coordinate)
                 }
             }
         } header: {
@@ -262,10 +263,9 @@ struct AddPlaceSheet: View {
                 }
             }
 
-            Toggle(isOn: $isFavorite) {
-                Label("Favorite", systemImage: isFavorite ? "star.fill" : "star")
-            }
-            .tint(Color.atlasAmber)
+            // Plain label, so it shares a leading edge with Category, Visited and Rating.
+            Toggle("Favorite", isOn: $isFavorite)
+                .tint(Color.atlasAmber)
 
             DatePicker("Visited", selection: $visitedAt, displayedComponents: [.date, .hourAndMinute])
 
@@ -332,7 +332,7 @@ struct AddPlaceSheet: View {
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.symbol)
-                                        .foregroundStyle(.white, Color.atlasInk)
+                                        .foregroundStyle(Color.atlasSelectedForeground, Color.atlasSelectedBackground)
                                         .frame(width: 44, height: 44)
                                         .contentShape(.rect)
                                 }
@@ -348,7 +348,7 @@ struct AddPlaceSheet: View {
     }
 
     private var voiceSection: some View {
-        Section("Voice Note") {
+        Section("Voice note") {
             if voiceService.isRecording {
                 VStack(alignment: .leading, spacing: 12) {
                     AdaptiveStack {
