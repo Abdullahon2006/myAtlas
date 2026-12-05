@@ -117,18 +117,18 @@ final class MyAtlasUITests: XCTestCase {
             favSwitch.tap()
         }
 
-        app.swipeUp()
-        pause(0.4)
-
-        let noteTextView = app.textViews.firstMatch
-        let noteTextField = app.textFields["What do you want to remember about this place?"]
-        if noteTextView.waitForExistence(timeout: 1) {
-            noteTextView.tap()
-            noteTextView.typeText("Terracotta rooftops over the Tagus.")
-        } else if noteTextField.exists {
-            noteTextField.tap()
-            noteTextField.typeText("Terracotta rooftops over the Tagus.")
+        // The note field is a vertical-axis TextField. Scroll until it sits below the navigation
+        // bar, because a tap under the bar lands on the bar and never focuses the field.
+        let noteField = app.textFields["What do you want to remember about this place?"]
+        let navigationBar = app.navigationBars["Save place"]
+        for _ in 0..<4 where !(noteField.isHittable && noteField.frame.minY > navigationBar.frame.maxY) {
+            let fieldIsUnderBar = noteField.exists && noteField.frame.minY <= navigationBar.frame.maxY
+            drag(app, from: fieldIsUnderBar ? 0.45 : 0.65, to: fieldIsUnderBar ? 0.65 : 0.45)
+            pause(0.4)
         }
+        XCTAssertTrue(noteField.waitForExistence(timeout: 2))
+        noteField.tap()
+        noteField.typeText("Terracotta rooftops over the Tagus.")
 
         pause(0.5)
         app.buttons["confirm-save-place-button"].tap()
@@ -178,6 +178,13 @@ final class MyAtlasUITests: XCTestCase {
             alert.buttons[label].tap()
             return
         }
+    }
+
+    /// Short vertical drag between two normalized heights, gentler than a swipe so it cannot overshoot.
+    private func drag(_ app: XCUIApplication, from startY: CGFloat, to endY: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     private func pause(_ seconds: TimeInterval) {
