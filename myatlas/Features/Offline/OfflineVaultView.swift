@@ -39,6 +39,7 @@ struct OfflineVaultView: View {
                     selectedTab = .atlas
                 }
                 .presentationDetents([.medium, .large])
+                .presentationBackground(Color.atlasCanvas)
             }
             .sheet(item: $sharePayload) { payload in
                 ShareActivitySheet(items: [payload.url])
@@ -183,9 +184,8 @@ struct OfflineVaultView: View {
                         Button("Download") {
                             atlas.download(region: region)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(Color.atlasClay)
-                        .frame(minHeight: 44)
+                        .buttonStyle(.quiet)
+                        .accessibilityLabel("Download \(region.name)")
                     }
                 }
                 Button("Browse all \(AtlasCatalog.regions.count) regions") {
@@ -273,11 +273,13 @@ struct OfflineVaultView: View {
 
     private var privacySection: some View {
         Section("Privacy") {
-            Label("No accounts, no cloud sync, no analytics", systemImage: "lock.shield")
-            Label("Walks record only while the app is open, and only when you start one", systemImage: "location.slash")
-            Label("Stored on this device, left out of cloud backups", systemImage: "internaldrive")
+            Group {
+                Label("No accounts, no cloud sync, no analytics", systemImage: "lock.shield")
+                Label("Walks record only while the app is open, and only when you start one", systemImage: "location.slash")
+                Label("Stored on this device, left out of cloud backups", systemImage: "internaldrive")
+            }
+            .foregroundStyle(Color.atlasInk)
         }
-        .foregroundStyle(Color.atlasInk)
     }
 
     // MARK: - Actions & Helpers
@@ -398,24 +400,26 @@ struct OfflineVaultView: View {
             Button("Download") {
                 atlas.download(region: region)
             }
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
+            .buttonStyle(.quiet)
+            .accessibilityLabel("Download \(region.name)")
         case .downloading(let progress):
             HStack(spacing: 8) {
                 ProgressView(value: progress).frame(width: 48)
                 Button("Cancel") {
                     atlas.cancelDownload(for: region)
                 }
-                .buttonStyle(.borderless)
-                .font(.badge)
-                .frame(minHeight: 44)
+                .buttonStyle(.quiet)
+                .accessibilityLabel("Cancel \(region.name) download")
             }
         case .downloaded:
-            Button(role: .destructive) {
+            // No destructive role here: the button only asks, and the confirmation carries the red.
+            Button {
                 regionToRemove = region
             } label: {
                 Image(systemName: "trash")
+                    .foregroundStyle(Color.secondary)
                     .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Remove \(region.name)")
@@ -423,8 +427,8 @@ struct OfflineVaultView: View {
             Button("Retry") {
                 atlas.download(region: region)
             }
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
+            .buttonStyle(.quiet)
+            .accessibilityLabel("Retry \(region.name) download")
         }
     }
 }
