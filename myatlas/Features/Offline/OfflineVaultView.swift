@@ -71,13 +71,12 @@ struct OfflineVaultView: View {
             } message: {
                 Text("Merge keeps existing items and adds new ones from the backup. Replace overwrites your current places, entries, and routes.")
             }
-            .confirmationDialog(
+            .alert(
                 "Remove \"\(regionToRemove?.name ?? "Region")\"?",
                 isPresented: Binding(
                     get: { regionToRemove != nil },
                     set: { if !$0 { regionToRemove = nil } }
-                ),
-                titleVisibility: .visible
+                )
             ) {
                 Button("Remove offline map", role: .destructive) {
                     if let regionToRemove {

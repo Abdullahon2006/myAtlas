@@ -144,13 +144,12 @@ struct PlaceDetailView: View {
                 } message: {
                     Text("This permanently removes the place, its journal entries, photos, and voice notes from this device.")
                 }
-                .confirmationDialog(
+                .alert(
                     "Delete attachment?",
                     isPresented: Binding(
                         get: { attachmentToDelete != nil },
                         set: { if !$0 { attachmentToDelete = nil } }
-                    ),
-                    titleVisibility: .visible
+                    )
                 ) {
                     Button("Delete attachment", role: .destructive) {
                         if let attachmentToDelete {
@@ -167,13 +166,12 @@ struct PlaceDetailView: View {
                 } message: {
                     Text("This permanently removes the media file from this device.")
                 }
-                .confirmationDialog(
+                .alert(
                     "Delete journal entry?",
                     isPresented: Binding(
                         get: { entryToDelete != nil },
                         set: { if !$0 { entryToDelete = nil } }
-                    ),
-                    titleVisibility: .visible
+                    )
                 ) {
                     Button("Delete entry", role: .destructive) {
                         if let entryToDelete {

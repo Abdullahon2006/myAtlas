@@ -85,13 +85,12 @@ struct HistoryView: View {
             .sheet(item: $exportedGPXShare) { payload in
                 ShareActivitySheet(items: [payload.url])
             }
-            .confirmationDialog(
+            .alert(
                 "Delete \"\(routeToDelete?.title ?? "Route")\"?",
                 isPresented: Binding(
                     get: { routeToDelete != nil },
                     set: { if !$0 { routeToDelete = nil } }
-                ),
-                titleVisibility: .visible
+                )
             ) {
                 Button("Delete route", role: .destructive) {
                     if let routeToDelete {
