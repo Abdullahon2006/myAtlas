@@ -171,6 +171,9 @@ struct AtlasHomeView: View {
             .onChange(of: focusedRoute) { _, request in
                 if let routeID = request?.routeID,
                    let route = atlas.routes.first(where: { $0.id == routeID }) {
+                    // Clear the deck and any pin card so the whole route is in view.
+                    isDeckExpanded = false
+                    selectedPlaceID = nil
                     focusMap(on: route)
                 }
             }
