@@ -47,6 +47,33 @@ struct MapCameraRequest: Equatable {
     }
 }
 
+/// The user's position as a still dot. MapLibre's default puck pulses its halo and dot forever.
+final class StillUserLocationView: MLNUserLocationAnnotationView {
+    private let dot = CALayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        dot.frame = bounds
+        dot.cornerRadius = bounds.width / 2
+        dot.borderWidth = 3
+        dot.borderColor = UIColor.white.cgColor
+        dot.shadowColor = UIColor.black.cgColor
+        dot.shadowOpacity = 0.2
+        dot.shadowRadius = 2
+        dot.shadowOffset = CGSize(width: 0, height: 1)
+        layer.addSublayer(dot)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func update() {
+        dot.backgroundColor = UIColor(Color.atlasPrimaryButton).resolvedColor(with: traitCollection).cgColor
+    }
+}
+
 final class AtlasPlaceAnnotation: NSObject, MLNAnnotation {
     let placeID: UUID
     @objc dynamic var coordinate: CLLocationCoordinate2D
@@ -307,6 +334,9 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
+            if annotation is MLNUserLocation {
+                return StillUserLocationView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+            }
             guard let placeAnnotation = annotation as? AtlasPlaceAnnotation else { return nil }
             let reuseID = "atlas-place-pin"
             if let reused = mapView.dequeueReusableAnnotationView(withIdentifier: reuseID) as? AtlasPlaceAnnotationView {
