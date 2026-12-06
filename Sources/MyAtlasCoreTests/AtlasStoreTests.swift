@@ -231,4 +231,11 @@ final class AtlasStoreTests: XCTestCase {
             XCTAssertGreaterThan(bounds.estimatedOfflineBytes(), 0)
         }
     }
+
+    func testExportFilenamesFoldAccentsInsteadOfDroppingLetters() {
+        XCTAssertEqual(AtlasExporter.sanitizedExportFilename("Karaköy to Galata Promenade"), "karakoy-to-galata-promenade")
+        XCTAssertEqual(AtlasExporter.sanitizedExportFilename("Kadıköy, İstanbul"), "kadikoy-istanbul")
+        XCTAssertEqual(AtlasExporter.sanitizedExportFilename("Graça"), "graca")
+        XCTAssertEqual(AtlasExporter.sanitizedExportFilename("!!!", fallback: "walk-route"), "walk-route")
+    }
 }

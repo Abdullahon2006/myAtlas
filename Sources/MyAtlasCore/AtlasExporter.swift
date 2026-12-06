@@ -159,7 +159,12 @@ public enum AtlasExporter {
     }
 
     public static func sanitizedExportFilename(_ raw: String, fallback: String = "myatlas-export") -> String {
-        let allowed = raw.lowercased().map { ($0.isASCII && ($0.isLetter || $0.isNumber)) ? $0 : "-" }
+        // Fold accents first so "Karaköy" becomes "karakoy" rather than "karak-y".
+        // Turkish dotless ı has no decomposition, so map it by hand.
+        let folded = raw
+            .replacingOccurrences(of: "ı", with: "i")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let allowed = folded.lowercased().map { ($0.isASCII && ($0.isLetter || $0.isNumber)) ? $0 : "-" }
         let joined = String(allowed).split(separator: "-").joined(separator: "-")
         return joined.isEmpty ? fallback : joined
     }
