@@ -6,14 +6,19 @@ myatlas is a private, offline-first personal atlas for remembering the places th
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-atlas-light.png" width="200" alt="Atlas tab with the map, category filters and the Save place button"><br>Atlas</td>
-    <td align="center"><img src="docs/screenshots/02-explore-light.png" width="200" alt="Atlas tab with the Explore panel showing offline regions and recent places"><br>Explore</td>
-    <td align="center"><img src="docs/screenshots/03-place-light.png" width="200" alt="Place detail with a map preview, coordinates, field note, photos and voice notes"><br>Place</td>
+    <td align="center"><img src="docs/screenshots/01-atlas-light.png" width="200" alt="Atlas tab with the full-screen map, category filters and the Save place button"><br>Atlas</td>
+    <td align="center"><img src="docs/screenshots/02-explore-light.png" width="200" alt="Atlas tab with the Explore panel showing an offline region and recent places"><br>Explore</td>
+    <td align="center"><img src="docs/screenshots/03-preview-light.png" width="200" alt="A selected pin with its preview card: favorite, actions menu and View details"><br>Selected place</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/04-history-light.png" width="200" alt="History tab with totals and a month-by-month timeline of places"><br>History</td>
-    <td align="center"><img src="docs/screenshots/05-offline-light.png" width="200" alt="Offline tab with downloaded regions and regions available to download"><br>Offline</td>
-    <td align="center"><img src="docs/screenshots/06-history-dark.png" width="200" alt="History tab in dark mode"><br>History, dark</td>
+    <td align="center"><img src="docs/screenshots/04-place-light.png" width="200" alt="Place detail with a map preview, Open in map, coordinates and a field note"><br>Place</td>
+    <td align="center"><img src="docs/screenshots/05-history-light.png" width="200" alt="History tab with totals, filters and a month of places with action menus"><br>History</td>
+    <td align="center"><img src="docs/screenshots/06-offline-light.png" width="200" alt="Offline tab with a downloaded region and regions available to download"><br>Offline</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/07-atlas-dark.png" width="200" alt="Atlas tab in dark mode"><br>Atlas, dark</td>
+    <td align="center"><img src="docs/screenshots/08-place-dark.png" width="200" alt="Place detail in dark mode"><br>Place, dark</td>
+    <td align="center"><img src="docs/screenshots/09-history-dark.png" width="200" alt="History tab in dark mode"><br>History, dark</td>
   </tr>
 </table>
 
