@@ -371,7 +371,8 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         mapView.setVisibleCoordinateBounds(
             cameraRequest.coordinateBounds,
             edgePadding: cameraRequest.edgePadding,
-            animated: false
+            animated: false,
+            completionHandler: nil
         )
         return mapView
     }
@@ -405,7 +406,8 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             uiView.setVisibleCoordinateBounds(
                 cameraRequest.coordinateBounds,
                 edgePadding: cameraRequest.edgePadding,
-                animated: cameraRequest.animated
+                animated: cameraRequest.animated,
+                completionHandler: nil
             )
         }
 

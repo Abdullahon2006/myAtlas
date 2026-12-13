@@ -190,6 +190,7 @@ struct MoreMenuLabel: View {
 
 extension Menu {
     /// Keeps the menu label in its own colors instead of the app accent.
+    @MainActor
     func plainMenuLabel() -> some View {
         menuStyle(.button).buttonStyle(.plain)
     }
