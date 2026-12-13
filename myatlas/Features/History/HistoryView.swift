@@ -29,6 +29,7 @@ struct HistoryView: View {
     @State private var routeToDelete: TravelRoute?
     @State private var editingRoute: TravelRoute?
     @State private var exportedGPXShare: ExportSharePayload?
+    @State private var exportErrorMessage: String?
     @State private var placeToEdit: Place?
     @State private var placeToDelete: Place?
 
@@ -104,6 +105,19 @@ struct HistoryView: View {
             } message: {
                 Text("This permanently removes the GPS track from this device.")
             }
+            .alert(
+                "Export failed",
+                isPresented: Binding(
+                    get: { exportErrorMessage != nil },
+                    set: { if !$0 { exportErrorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    exportErrorMessage = nil
+                }
+            } message: {
+                Text(exportErrorMessage ?? "")
+            }
         }
     }
 
@@ -122,9 +136,6 @@ struct HistoryView: View {
 
     @ViewBuilder
     private var placesContent: some View {
-        let attachmentsByPlace = Dictionary(grouping: atlas.attachments, by: \.placeID)
-        let entryCountByPlace = Dictionary(grouping: atlas.entries, by: \.placeID).mapValues(\.count)
-
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(PlaceMediaFilter.allCases) { filter in
@@ -167,6 +178,26 @@ struct HistoryView: View {
                         .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: selectedCategory == nil ? 1 : 0))
                         .frame(minHeight: 44)
                 }
+
+                if selectedFilter != .all || selectedCategory != nil {
+                    Button {
+                        selectedFilter = .all
+                        selectedCategory = nil
+                    } label: {
+                        Label("Reset", systemImage: "xmark")
+                            .font(.badge)
+                            .lineLimit(1)
+                            .foregroundStyle(Color.atlasClay)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.atlasSurface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.atlasHairline, lineWidth: 1))
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Reset filters")
+                }
             }
         }
         .scrollClipDisabled()
@@ -192,8 +223,8 @@ struct HistoryView: View {
                         NavigationLink(value: place.id) {
                             PlaceHistoryRow(
                                 place: place,
-                                attachments: attachmentsByPlace[place.id] ?? [],
-                                entryCount: entryCountByPlace[place.id] ?? 0
+                                attachments: atlas.attachments(for: place.id),
+                                entryCount: atlas.entries(for: place.id).count
                             )
                         }
                         .buttonStyle(.plain)
@@ -245,64 +276,48 @@ struct HistoryView: View {
             ContentUnavailableView(
                 "No walks yet",
                 systemImage: "point.topleft.down.curvedto.point.bottomright.up",
-                description: Text("Start a foreground walk from the Atlas tab to log your path offline.")
+                description: Text("Start a walk from the Atlas tab to log your path offline. Recording continues even while your screen is locked.")
             )
             .frame(maxWidth: .infinity)
             .padding(.top, 24)
         } else {
             ForEach(routes) { route in
                 VStack(alignment: .leading, spacing: 12) {
-                    AdaptiveStack(spacing: 12) {
-                        IconTile(systemImage: "figure.walk")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(route.title)
-                                .font(.rowTitle)
+                    Button {
+                        focusedRoute = RouteFocusRequest(routeID: route.id)
+                        selectedTab = .atlas
+                    } label: {
+                        VStack(alignment: .leading, spacing: 12) {
+                            AdaptiveStack(spacing: 12) {
+                                IconTile(systemImage: "figure.walk")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(route.title)
+                                        .font(.rowTitle)
+                                        .foregroundStyle(Color.atlasInk)
+                                    Text(route.startedAt, format: .dateTime.month(.abbreviated).day().year().hour().minute())
+                                        .font(.rowDetail)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .layoutPriority(1)
+                                Spacer(minLength: 0)
+                            }
+                            // Room for the actions menu that sits over the card's top-trailing corner.
+                            .padding(.trailing, 32)
+
+                            Text(routeMetricsLine(for: route))
+                                .font(.figure)
                                 .foregroundStyle(Color.atlasInk)
-                            Text(route.startedAt, format: .dateTime.month(.abbreviated).day().year().hour().minute())
-                                .font(.rowDetail)
-                                .foregroundStyle(.secondary)
-                        }
-                        .layoutPriority(1)
-                        Spacer(minLength: 0)
-                        Menu {
-                            Button {
-                                focusedRoute = RouteFocusRequest(routeID: route.id)
-                                selectedTab = .atlas
-                            } label: {
-                                Label("Show on map", systemImage: "map")
-                            }
-                            Button {
-                                editingRoute = route
-                            } label: {
-                                Label("Edit title and note", systemImage: "pencil")
-                            }
-                            Button {
-                                exportGPX(route)
-                            } label: {
-                                Label("Export GPX", systemImage: "square.and.arrow.up")
-                            }
-                            Divider()
-                            Button(role: .destructive) {
-                                routeToDelete = route
-                            } label: {
-                                Label("Delete route", systemImage: "trash")
-                            }
-                        } label: {
-                            MoreMenuLabel()
-                        }
-                        .plainMenuLabel()
-                        .accessibilityLabel("Actions for \(route.title)")
-                    }
 
-                    Text("\(DistanceFormatting.string(forMeters: route.totalDistanceMeters)) · \(VoiceRecorderService.formattedDuration(route.duration)) · \(route.points.count) point\(route.points.count == 1 ? "" : "s")")
-                        .font(.figure)
-                        .foregroundStyle(Color.atlasInk)
-
-                    if let note = route.note, !note.isEmpty {
-                        Text(note)
-                            .font(.rowSubtitle)
-                            .foregroundStyle(.secondary)
+                            if let note = route.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.rowSubtitle)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         focusedRoute = RouteFocusRequest(routeID: route.id)
@@ -314,6 +329,37 @@ struct HistoryView: View {
                 }
                 .padding(16)
                 .cardSurface(cornerRadius: 16)
+                .overlay(alignment: .topTrailing) {
+                    Menu {
+                        Button {
+                            focusedRoute = RouteFocusRequest(routeID: route.id)
+                            selectedTab = .atlas
+                        } label: {
+                            Label("Show on map", systemImage: "map")
+                        }
+                        Button {
+                            editingRoute = route
+                        } label: {
+                            Label("Edit title and note", systemImage: "pencil")
+                        }
+                        Button {
+                            exportGPX(route)
+                        } label: {
+                            Label("Export GPX", systemImage: "square.and.arrow.up")
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            routeToDelete = route
+                        } label: {
+                            Label("Delete route", systemImage: "trash")
+                        }
+                    } label: {
+                        MoreMenuLabel()
+                    }
+                    .plainMenuLabel()
+                    .padding(4)
+                    .accessibilityLabel("Actions for \(route.title)")
+                }
                 .contextMenu {
                     Button {
                         focusedRoute = RouteFocusRequest(routeID: route.id)
@@ -351,16 +397,35 @@ struct HistoryView: View {
         }
     }
 
+    private func routeMetricsLine(for route: TravelRoute) -> String {
+        var parts: [String] = [
+            DistanceFormatting.string(forMeters: route.totalDistanceMeters),
+            VoiceRecorderService.formattedDuration(route.duration)
+        ]
+        if let pace = route.averagePaceSecondsPerKm {
+            parts.append(DistanceFormatting.paceString(secondsPerKm: pace))
+        }
+        if route.elevationGainMeters >= 5 {
+            parts.append(DistanceFormatting.elevationString(meters: route.elevationGainMeters))
+        }
+        parts.append("\(route.points.count) point\(route.points.count == 1 ? "" : "s")")
+        return parts.joined(separator: " · ")
+    }
+
     private func exportGPX(_ route: TravelRoute) {
         let filename = "\(AtlasExporter.sanitizedExportFilename(route.title, fallback: "walk-route")).gpx"
         Task {
-            let url = await Task.detached(priority: .userInitiated) {
-                let gpx = AtlasExporter.exportGPX(routes: [route])
-                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-                try? Data(gpx.utf8).write(to: tempURL, options: .atomic)
-                return tempURL
-            }.value
-            exportedGPXShare = ExportSharePayload(url: url)
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    let gpx = AtlasExporter.exportGPX(routes: [route])
+                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+                    try Data(gpx.utf8).write(to: tempURL, options: .atomic)
+                    return tempURL
+                }.value
+                exportedGPXShare = ExportSharePayload(url: url)
+            } catch {
+                exportErrorMessage = "Could not export GPX file: \(error.localizedDescription)"
+            }
         }
     }
 }

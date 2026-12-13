@@ -14,6 +14,8 @@ struct AddPlaceSheet: View {
     @EnvironmentObject private var locationService: LocationService
     @EnvironmentObject private var voiceService: VoiceRecorderService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("atlas.mapStyle") private var selectedMapStyleRaw = AtlasMapStyle.auto.rawValue
 
     private let initialCoordinate: Coordinate?
 
@@ -51,12 +53,21 @@ struct AddPlaceSheet: View {
         _longitude = State(initialValue: start.longitude)
     }
 
+    private var miniMapStyleURL: URL {
+        let style = AtlasMapStyle(rawValue: selectedMapStyleRaw) ?? .auto
+        return (style.isVectorOfflineCapable ? style : .auto).resolvedStyleURL(for: colorScheme)
+    }
+
+    private var isVoiceRecordingActive: Bool {
+        voiceService.isRecording || voiceService.isRecordingPaused
+    }
+
     private var hasUnsavedChanges: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !draftPhotos.isEmpty
             || recordedVoiceURL != nil
-            || voiceService.isRecording
+            || isVoiceRecordingActive
     }
 
     var body: some View {
@@ -73,7 +84,7 @@ struct AddPlaceSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Save place")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(voiceService.isRecording || isSaving || hasUnsavedChanges)
+            .interactiveDismissDisabled(isVoiceRecordingActive || isSaving || hasUnsavedChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -133,7 +144,9 @@ struct AddPlaceSheet: View {
             MapLibreMiniMapView(
                 coordinate: Coordinate(latitude: clampedLatitude, longitude: clampedLongitude),
                 category: category,
-                zoomLevel: 13.5
+                styleURL: miniMapStyleURL,
+                zoomLevel: 13.5,
+                isInteractive: true
             ) { tapped in
                 applyCoordinate(tapped, fillSubtitleIfEmpty: true)
             }
@@ -349,10 +362,13 @@ struct AddPlaceSheet: View {
 
     private var voiceSection: some View {
         Section("Voice note") {
-            if voiceService.isRecording {
+            if isVoiceRecordingActive {
                 VStack(alignment: .leading, spacing: 12) {
                     AdaptiveStack {
-                        Label("Recording", systemImage: "waveform")
+                        Label(
+                            voiceService.isRecordingPaused ? "Recording paused" : "Recording",
+                            systemImage: voiceService.isRecordingPaused ? "pause.circle" : "waveform"
+                        )
                             .foregroundStyle(Color.atlasClay)
                             .font(.rowTitle)
                         Spacer()
@@ -364,6 +380,13 @@ struct AddPlaceSheet: View {
                         .frame(height: 28)
 
                     AdaptiveStack(spacing: 12) {
+                        if voiceService.isRecordingPaused {
+                            Button("Resume") {
+                                voiceService.resumeRecording()
+                            }
+                            .buttonStyle(.quiet)
+                        }
+
                         Button("Stop and attach") {
                             if let result = voiceService.stopRecording() {
                                 if let previous = recordedVoiceURL {
@@ -472,7 +495,7 @@ struct AddPlaceSheet: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isLoadingPhotos
             && !isSaving
-            && !voiceService.isRecording
+            && !isVoiceRecordingActive
     }
 
     private func applyCoordinate(_ coord: Coordinate, fillSubtitleIfEmpty shouldFillSubtitle: Bool) {
@@ -517,15 +540,27 @@ struct AddPlaceSheet: View {
         guard trimmed.count >= 2 else { return [] }
 
         var matches: [PlaceSearchSuggestion] = []
+        var seenKeys: Set<String> = []
+
+        func appendIfUnique(name: String, subtitle: String, coordinate: Coordinate) {
+            let key = "\(name.lowercased())|\(Int((coordinate.latitude * 1000).rounded()))|\(Int((coordinate.longitude * 1000).rounded()))"
+            guard seenKeys.insert(key).inserted else { return }
+            matches.append(
+                PlaceSearchSuggestion(
+                    name: name,
+                    subtitle: subtitle,
+                    coordinate: coordinate
+                )
+            )
+        }
+
         for place in atlas.recentPlaces {
             if place.name.localizedCaseInsensitiveContains(trimmed)
                 || place.subtitle.localizedCaseInsensitiveContains(trimmed) {
-                matches.append(
-                    PlaceSearchSuggestion(
-                        name: place.name,
-                        subtitle: place.subtitle,
-                        coordinate: place.coordinate
-                    )
+                appendIfUnique(
+                    name: place.name,
+                    subtitle: place.subtitle,
+                    coordinate: place.coordinate
                 )
             }
         }
@@ -551,12 +586,10 @@ struct AddPlaceSheet: View {
         for (spotName, spotSubtitle, lat, lon) in istanbulSpots {
             if spotName.localizedCaseInsensitiveContains(trimmed)
                 || spotSubtitle.localizedCaseInsensitiveContains(trimmed) {
-                matches.append(
-                    PlaceSearchSuggestion(
-                        name: spotName,
-                        subtitle: spotSubtitle,
-                        coordinate: Coordinate(latitude: lat, longitude: lon)
-                    )
+                appendIfUnique(
+                    name: spotName,
+                    subtitle: spotSubtitle,
+                    coordinate: Coordinate(latitude: lat, longitude: lon)
                 )
             }
         }
@@ -565,12 +598,10 @@ struct AddPlaceSheet: View {
             if let bounds = catalogRegion.bounds,
                (catalogRegion.name.localizedCaseInsensitiveContains(trimmed)
                 || catalogRegion.countryCode.localizedCaseInsensitiveContains(trimmed)) {
-                matches.append(
-                    PlaceSearchSuggestion(
-                        name: catalogRegion.name,
-                        subtitle: "\(catalogRegion.countryCode) · Region",
-                        coordinate: Coordinate(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude)
-                    )
+                appendIfUnique(
+                    name: catalogRegion.name,
+                    subtitle: "\(catalogRegion.countryCode) · Region",
+                    coordinate: Coordinate(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude)
                 )
             }
         }
@@ -583,11 +614,13 @@ struct AddPlaceSheet: View {
         defer { isLoadingPhotos = false }
         var loaded: [DraftPhoto] = []
         for item in selectedPhotoItems {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                let thumb = await Task.detached(priority: .userInitiated) {
-                    UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 240, height: 240))
+            if let rawData = try? await item.loadTransferable(type: Data.self) {
+                let processed: (Data, UIImage?) = await Task.detached(priority: .userInitiated) {
+                    let downsampled = MediaStore.downsampleJPEG(from: rawData, maxPixelSize: 2048, quality: 0.85) ?? rawData
+                    let thumb = UIImage(data: downsampled)?.preparingThumbnail(of: CGSize(width: 240, height: 240))
+                    return (downsampled, thumb)
                 }.value
-                loaded.append(DraftPhoto(data: data, thumbnail: thumb))
+                loaded.append(DraftPhoto(data: processed.0, thumbnail: processed.1))
             }
         }
         draftPhotos.append(contentsOf: loaded)
@@ -625,7 +658,7 @@ struct AddPlaceSheet: View {
     }
 
     private func cleanupTempMedia() {
-        if voiceService.isRecording {
+        if isVoiceRecordingActive {
             voiceService.cancelRecording()
         }
         voiceService.stopPlayback()

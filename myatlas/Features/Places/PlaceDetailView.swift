@@ -7,6 +7,8 @@ struct PlaceDetailView: View {
     @EnvironmentObject private var voiceService: VoiceRecorderService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showPlaceOnMap) private var showPlaceOnMap
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("atlas.mapStyle") private var selectedMapStyleRaw = AtlasMapStyle.auto.rawValue
 
     let placeID: UUID
 
@@ -41,6 +43,15 @@ struct PlaceDetailView: View {
 
     private var journalEntries: [JournalEntry] {
         atlas.entries(for: placeID)
+    }
+
+    private var miniMapStyleURL: URL {
+        let style = AtlasMapStyle(rawValue: selectedMapStyleRaw) ?? .auto
+        return (style.isVectorOfflineCapable ? style : .auto).resolvedStyleURL(for: colorScheme)
+    }
+
+    private var isVoiceRecordingActive: Bool {
+        voiceService.isRecording || voiceService.isRecordingPaused
     }
 
     var body: some View {
@@ -123,8 +134,11 @@ struct PlaceDetailView: View {
                     }
                 }
                 .fullScreenCover(item: $selectedPhotoAttachment) { attachment in
-                    FullScreenPhotoViewer(attachment: attachment) {
-                        attachmentToDelete = attachment
+                    FullScreenPhotoViewer(
+                        attachments: photoAttachments,
+                        initialAttachmentID: attachment.id
+                    ) { attachmentToRemove in
+                        attachmentToDelete = attachmentToRemove
                     }
                 }
                 .sheet(item: $sharePayload) { payload in
@@ -190,6 +204,15 @@ struct PlaceDetailView: View {
             }
         }
         .onDisappear {
+            guard selectedPhotoAttachment == nil
+                && !isShowingEditSheet
+                && !isShowingCamera
+                && !isShowingAddEntrySheet
+                && editingEntry == nil
+                && sharePayload == nil
+                && !isShowingDeleteConfirmation else {
+                return
+            }
             voiceService.cancelRecording()
             voiceService.stopPlayback()
         }
@@ -202,7 +225,9 @@ struct PlaceDetailView: View {
             MapLibreMiniMapView(
                 coordinate: place.coordinate,
                 category: place.category,
-                zoomLevel: 14.0
+                styleURL: miniMapStyleURL,
+                zoomLevel: 14.0,
+                isInteractive: false
             )
             .frame(height: 192)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -282,19 +307,34 @@ struct PlaceDetailView: View {
         .cardSurface(cornerRadius: 20)
     }
 
-    @ViewBuilder
     private func noteCard(place: Place) -> some View {
-        if let note = place.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+        let trimmedNote = place.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return VStack(alignment: .leading, spacing: 8) {
+            if !trimmedNote.isEmpty {
                 SectionHeading(title: "Field note", actionTitle: "Edit") {
                     isShowingEditSheet = true
                 }
-                Text(note)
+                Text(trimmedNote)
                     .font(.bodyText)
                     .foregroundStyle(Color.atlasInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .cardSurface(cornerRadius: 16)
+            } else {
+                SectionHeading(title: "Field note", actionTitle: "Add") {
+                    isShowingEditSheet = true
+                }
+                Button {
+                    isShowingEditSheet = true
+                } label: {
+                    Text("Add a field note about this place")
+                        .font(.rowSubtitle)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .cardSurface(cornerRadius: 16)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -390,8 +430,17 @@ struct PlaceDetailView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if voiceService.isRecording {
-                    HStack(spacing: 12) {
+                if isVoiceRecordingActive {
+                    AdaptiveStack(spacing: 12) {
+                        if voiceService.isRecordingPaused {
+                            Button("Resume") {
+                                voiceService.resumeRecording()
+                            }
+                            .font(.rowSubtitle.weight(.medium))
+                            .foregroundStyle(Color.atlasClay)
+                            .frame(minHeight: 44)
+                        }
+
                         Button("Stop and save") {
                             if let result = voiceService.stopRecording() {
                                 Task {
@@ -422,10 +471,13 @@ struct PlaceDetailView: View {
                 }
             }
 
-            if voiceService.isRecording {
+            if isVoiceRecordingActive {
                 VStack(alignment: .leading, spacing: 8) {
                     AdaptiveStack {
-                        Label("Recording", systemImage: "waveform")
+                        Label(
+                            voiceService.isRecordingPaused ? "Recording paused" : "Recording",
+                            systemImage: voiceService.isRecordingPaused ? "pause.circle" : "waveform"
+                        )
                             .font(.rowTitle)
                             .foregroundStyle(Color.atlasClay)
                         Spacer()
@@ -445,7 +497,7 @@ struct PlaceDetailView: View {
                     .foregroundStyle(Color.atlasClay)
             }
 
-            if voiceAttachments.isEmpty && !voiceService.isRecording {
+            if voiceAttachments.isEmpty && !isVoiceRecordingActive {
                 Text("Record a sound or a spoken note, even offline")
                     .font(.rowSubtitle)
                     .foregroundStyle(.secondary)
@@ -586,12 +638,24 @@ private struct VoiceAttachmentRow: View {
                     .font(.rowTitle)
                     .foregroundStyle(Color.atlasInk)
                 if isActive, voiceService.playbackDuration > 0 {
-                    ProgressView(value: voiceService.playbackCurrentTime, total: voiceService.playbackDuration)
-                        .tint(Color.atlasClay)
+                    Slider(
+                        value: Binding(
+                            get: { min(max(0, voiceService.playbackCurrentTime), voiceService.playbackDuration) },
+                            set: { voiceService.seek(to: $0) }
+                        ),
+                        in: 0...voiceService.playbackDuration
+                    )
+                    .tint(Color.atlasClay)
+                    .accessibilityLabel("Playback position")
+
+                    Text("\(VoiceRecorderService.formattedDuration(voiceService.playbackCurrentTime)) / \(VoiceRecorderService.formattedDuration(voiceService.playbackDuration))")
+                        .font(.figure)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(VoiceRecorderService.formattedDuration(attachment.durationSeconds ?? 0))
+                        .font(.figure)
+                        .foregroundStyle(.secondary)
                 }
-                Text(VoiceRecorderService.formattedDuration(attachment.durationSeconds ?? 0))
-                    .font(.figure)
-                    .foregroundStyle(.secondary)
             }
 
             Spacer()
@@ -613,44 +677,202 @@ private struct VoiceAttachmentRow: View {
 private struct FullScreenPhotoViewer: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @Environment(\.dismiss) private var dismiss
-    let attachment: PlaceAttachment
-    let onRequestDelete: () -> Void
+    let attachments: [PlaceAttachment]
+    let initialAttachmentID: UUID
+    let onRequestDelete: (PlaceAttachment) -> Void
 
-    @State private var fullImage: UIImage?
+    @State private var currentAttachmentID: UUID
+    @State private var sharePayload: ExportSharePayload?
+
+    init(
+        attachments: [PlaceAttachment],
+        initialAttachmentID: UUID,
+        onRequestDelete: @escaping (PlaceAttachment) -> Void
+    ) {
+        self.attachments = attachments
+        self.initialAttachmentID = initialAttachmentID
+        self.onRequestDelete = onRequestDelete
+        _currentAttachmentID = State(initialValue: initialAttachmentID)
+    }
+
+    private var currentIndex: Int {
+        attachments.firstIndex(where: { $0.id == currentAttachmentID }) ?? 0
+    }
+
+    private var currentAttachment: PlaceAttachment? {
+        attachments.first(where: { $0.id == currentAttachmentID }) ?? attachments.first
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
-                if let fullImage {
-                    Image(uiImage: fullImage)
-                        .resizable()
-                        .scaledToFit()
-                        .ignoresSafeArea()
-                } else {
-                    ProgressView().tint(.white)
+                TabView(selection: $currentAttachmentID) {
+                    ForEach(attachments) { attachment in
+                        ZoomablePhotoSlide(attachment: attachment)
+                            .tag(attachment.id)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .automatic))
+                .ignoresSafeArea()
             }
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                         .tint(.white)
                 }
-                ToolbarItem(placement: .destructiveAction) {
+                if attachments.count > 1 {
+                    ToolbarItem(placement: .principal) {
+                        Text("\(currentIndex + 1) of \(attachments.count)")
+                            .font(.figure)
+                            .foregroundStyle(.white)
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        shareCurrentPhoto()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .tint(.white)
+                    .disabled(currentAttachment == nil)
+                    .accessibilityLabel("Share photo")
+
                     Button(role: .destructive) {
-                        dismiss()
-                        onRequestDelete()
+                        if let currentAttachment {
+                            dismiss()
+                            onRequestDelete(currentAttachment)
+                        }
                     } label: {
                         Image(systemName: "trash")
                     }
                     .tint(.red)
+                    .disabled(currentAttachment == nil)
                     .accessibilityLabel("Delete photo")
                 }
             }
-            .task(id: attachment.id) {
-                fullImage = await atlas.loadFullPhotoImage(for: attachment)
+            .sheet(item: $sharePayload) { payload in
+                ShareActivitySheet(items: [payload.url])
             }
         }
+    }
+
+    private func shareCurrentPhoto() {
+        guard let attachment = currentAttachment else { return }
+        let filename = "myatlas-photo-\(attachment.id.uuidString.prefix(8).lowercased()).jpg"
+        Task {
+            guard let image = await atlas.loadFullPhotoImage(for: attachment) else { return }
+            let url: URL? = await Task.detached(priority: .userInitiated) {
+                guard let data = image.jpegData(compressionQuality: 0.92) else { return nil }
+                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+                do {
+                    try data.write(to: tempURL, options: .atomic)
+                    return tempURL
+                } catch {
+                    return nil
+                }
+            }.value
+            if let url {
+                sharePayload = ExportSharePayload(url: url)
+            }
+        }
+    }
+}
+
+private struct ZoomablePhotoSlide: View {
+    @EnvironmentObject private var atlas: AtlasViewModel
+    let attachment: PlaceAttachment
+
+    @State private var fullImage: UIImage?
+    @State private var scale: CGFloat = 1.0
+    @State private var lastScale: CGFloat = 1.0
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                if let fullImage {
+                    let magnification = MagnificationGesture()
+                        .onChanged { value in
+                            scale = min(max(lastScale * value, 1.0), 4.0)
+                        }
+                        .onEnded { _ in
+                            if scale <= 1.02 {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    resetZoom()
+                                }
+                            } else {
+                                scale = min(max(scale, 1.0), 4.0)
+                                lastScale = scale
+                                offset = clampedOffset(offset, in: proxy.size, scale: scale)
+                                lastOffset = offset
+                            }
+                        }
+
+                    let pan = DragGesture()
+                        .onChanged { value in
+                            let proposed = CGSize(
+                                width: lastOffset.width + value.translation.width,
+                                height: lastOffset.height + value.translation.height
+                            )
+                            offset = clampedOffset(proposed, in: proxy.size, scale: scale)
+                        }
+                        .onEnded { _ in
+                            lastOffset = offset
+                        }
+
+                    Image(uiImage: fullImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .scaleEffect(scale)
+                        .offset(offset)
+                        .onTapGesture(count: 2) {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                if scale > 1.05 {
+                                    resetZoom()
+                                } else {
+                                    scale = 2.5
+                                    lastScale = 2.5
+                                    offset = .zero
+                                    lastOffset = .zero
+                                }
+                            }
+                        }
+                        .simultaneousGesture(magnification)
+                        .gesture(pan, including: scale > 1.0 ? .all : .none)
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .task(id: attachment.id) {
+            fullImage = await atlas.loadFullPhotoImage(for: attachment)
+        }
+        .onDisappear {
+            resetZoom()
+        }
+    }
+
+    private func resetZoom() {
+        scale = 1.0
+        lastScale = 1.0
+        offset = .zero
+        lastOffset = .zero
+    }
+
+    private func clampedOffset(_ proposed: CGSize, in size: CGSize, scale: CGFloat) -> CGSize {
+        let maxX = max(0, (size.width * (scale - 1.0)) / 2.0)
+        let maxY = max(0, (size.height * (scale - 1.0)) / 2.0)
+        return CGSize(
+            width: min(max(proposed.width, -maxX), maxX),
+            height: min(max(proposed.height, -maxY), maxY)
+        )
     }
 }
 
@@ -736,7 +958,10 @@ extension View {
 
 struct EditPlaceSheet: View {
     @EnvironmentObject private var atlas: AtlasViewModel
+    @EnvironmentObject private var locationService: LocationService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("atlas.mapStyle") private var selectedMapStyleRaw = AtlasMapStyle.auto.rawValue
 
     let place: Place
 
@@ -749,6 +974,20 @@ struct EditPlaceSheet: View {
     @State private var visitedAt: Date
     @State private var latitude: Double
     @State private var longitude: Double
+    @State private var showManualCoordinates = false
+
+    private var miniMapStyleURL: URL {
+        let style = AtlasMapStyle(rawValue: selectedMapStyleRaw) ?? .auto
+        return (style.isVectorOfflineCapable ? style : .auto).resolvedStyleURL(for: colorScheme)
+    }
+
+    private var clampedLatitude: Double {
+        latitude.isFinite ? min(90, max(-90, latitude)) : 0
+    }
+
+    private var clampedLongitude: Double {
+        longitude.isFinite ? min(180, max(-180, longitude)) : 0
+    }
 
     init(place: Place) {
         self.place = place
@@ -768,9 +1007,11 @@ struct EditPlaceSheet: View {
             Form {
                 Section {
                     MapLibreMiniMapView(
-                        coordinate: Coordinate(latitude: latitude, longitude: longitude),
+                        coordinate: Coordinate(latitude: clampedLatitude, longitude: clampedLongitude),
                         category: category,
-                        zoomLevel: 14.0
+                        styleURL: miniMapStyleURL,
+                        zoomLevel: 14.0,
+                        isInteractive: true
                     ) { coord in
                         latitude = min(90, max(-90, coord.latitude))
                         longitude = min(180, max(-180, coord.longitude))
@@ -778,10 +1019,66 @@ struct EditPlaceSheet: View {
                     .frame(height: 152)
                     // Full bleed: the section's own rounded corners clip the map, so radii stay nested.
                     .listRowInsets(EdgeInsets())
+
+                    Button {
+                        Task {
+                            if let coord = await locationService.requestCurrentCoordinate() {
+                                latitude = min(90, max(-90, coord.latitude))
+                                longitude = min(180, max(-180, coord.longitude))
+                            }
+                        }
+                    } label: {
+                        // Icon and text laid out by hand: at accessibility sizes a Label here clipped its title.
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "location")
+                                .accessibilityHidden(true)
+                            Text(locationService.isRequestingLocation ? "Locating…" : "Use my location")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(locationService.isRequestingLocation)
+
+                    if let locationError = locationService.locationErrorMessage {
+                        Text(locationError)
+                            .font(.note)
+                            .foregroundStyle(Color.atlasClay)
+                    }
+
+                    DisclosureGroup(isExpanded: $showManualCoordinates) {
+                        HStack {
+                            Text("Latitude")
+                            Spacer()
+                            TextField("Latitude", value: $latitude, format: .number.precision(.fractionLength(4)))
+                                .keyboardType(.numbersAndPunctuation)
+                                .multilineTextAlignment(.trailing)
+                                .onChange(of: latitude) { _, newValue in
+                                    if !newValue.isFinite { latitude = 0 }
+                                    latitude = min(90, max(-90, latitude))
+                                }
+                        }
+                        HStack {
+                            Text("Longitude")
+                            Spacer()
+                            TextField("Longitude", value: $longitude, format: .number.precision(.fractionLength(4)))
+                                .keyboardType(.numbersAndPunctuation)
+                                .multilineTextAlignment(.trailing)
+                                .onChange(of: longitude) { _, newValue in
+                                    if !newValue.isFinite { longitude = 0 }
+                                    longitude = min(180, max(-180, longitude))
+                                }
+                        }
+                    } label: {
+                        LabeledContent("Coordinates") {
+                            Text(Coordinate(latitude: clampedLatitude, longitude: clampedLongitude).formattedString)
+                                .font(.coordinate)
+                        }
+                    }
                 } header: {
                     Text("Location")
                 } footer: {
-                    Text("Tap the map to move the pin")
+                    Text("Tap the map to move the pin, use GPS, or enter coordinates offline")
                 }
 
                 Section("Details") {
@@ -819,8 +1116,8 @@ struct EditPlaceSheet: View {
                         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
                         updated.name = cleanName.isEmpty ? place.name : cleanName
                         updated.subtitle = cleanSubtitle.isEmpty ? place.subtitle : cleanSubtitle
-                        updated.latitude = latitude
-                        updated.longitude = longitude
+                        updated.latitude = clampedLatitude
+                        updated.longitude = clampedLongitude
                         updated.category = category
                         updated.isFavorite = isFavorite
                         updated.rating = rating > 0 ? rating : nil
