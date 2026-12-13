@@ -43,6 +43,7 @@ enum AtlasTab: Hashable {
 
 struct ContentView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
+    @EnvironmentObject private var locationService: LocationService
     @State private var selectedTab: AtlasTab = .atlas
     @State private var focusedRoute: RouteFocusRequest?
     @State private var focusedRegion: RegionFocusRequest?
@@ -106,6 +107,20 @@ struct ContentView: View {
         } message: {
             Text(atlas.bannerErrorMessage ?? "")
         }
+        .alert(
+            "Walk recovered",
+            isPresented: Binding(
+                get: { locationService.recoveredWalkNotice != nil },
+                set: { if !$0 { locationService.recoveredWalkNotice = nil } }
+            )
+        ) {
+            Button("View on Atlas") {
+                selectedTab = .atlas
+                locationService.recoveredWalkNotice = nil
+            }
+        } message: {
+            Text(locationService.recoveredWalkNotice ?? "")
+        }
     }
 }
 
@@ -114,4 +129,5 @@ struct ContentView: View {
         .environmentObject(AtlasViewModel())
         .environmentObject(LocationService())
         .environmentObject(VoiceRecorderService())
+        .environmentObject(NetworkMonitor())
 }

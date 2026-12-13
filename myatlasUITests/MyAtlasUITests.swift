@@ -29,16 +29,25 @@ final class MyAtlasUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["myatlas"].waitForExistence(timeout: 6))
         pause(1.0)
 
-        // 1. Toggle Satellite Map & back
-        let satelliteButton = app.buttons["Switch to satellite map"]
-        if satelliteButton.waitForExistence(timeout: 2) {
-            satelliteButton.tap()
-            pause(0.9)
-            let standardButton = app.buttons["Switch to standard map"]
-            if standardButton.waitForExistence(timeout: 2) {
-                standardButton.tap()
-                pause(0.6)
+        // 1. Open Map style menu -> switch to Satellite -> switch back to Auto
+        let mapStyleButton = app.buttons["Map style"]
+        if mapStyleButton.waitForExistence(timeout: 2) {
+            mapStyleButton.tap()
+            let satelliteItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Satellite")).firstMatch
+            if satelliteItem.waitForExistence(timeout: 2) {
+                satelliteItem.tap()
+                pause(0.9)
+                if mapStyleButton.waitForExistence(timeout: 2) {
+                    mapStyleButton.tap()
+                    let autoItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Auto")).firstMatch
+                    if autoItem.waitForExistence(timeout: 2) {
+                        autoItem.tap()
+                        pause(0.6)
+                    }
+                }
             }
+            XCTAssertTrue(mapStyleButton.waitForExistence(timeout: 2))
+            XCTAssertTrue(mapStyleButton.isHittable)
         }
 
         // 2. Category filter -> back to All, then Explore drawer expand & collapse

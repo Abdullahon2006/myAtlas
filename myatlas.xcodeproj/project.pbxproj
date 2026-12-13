@@ -9,6 +9,12 @@
 /* Begin PBXBuildFile section */
 		0FDE337200BFCC6FFBE4FB1D /* MapProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4896FAF5D7A732710387BD26 /* MapProvider.swift */; };
 		AA1100120012001200120012 /* MapLibreAtlasMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1100120012001200120012 /* MapLibreAtlasMap.swift */; };
+		AA1100130013001300130013 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1100130013001300130013 /* NetworkMonitor.swift */; };
+		AA1100140014001400140014 /* mapstyle-bright.json in Resources */ = {isa = PBXBuildFile; fileRef = BB1100140014001400140014 /* mapstyle-bright.json */; };
+		AA1100150015001500150015 /* mapstyle-dark.json in Resources */ = {isa = PBXBuildFile; fileRef = BB1100150015001500150015 /* mapstyle-dark.json */; };
+		AA1100160016001600160016 /* mapstyle-fiord.json in Resources */ = {isa = PBXBuildFile; fileRef = BB1100160016001600160016 /* mapstyle-fiord.json */; };
+		AA1100170017001700170017 /* mapstyle-liberty.json in Resources */ = {isa = PBXBuildFile; fileRef = BB1100170017001700170017 /* mapstyle-liberty.json */; };
+		AA1100180018001800180018 /* mapstyle-positron.json in Resources */ = {isa = PBXBuildFile; fileRef = BB1100180018001800180018 /* mapstyle-positron.json */; };
 		2079876453C8119FD3D642B3 /* MyAtlasUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90BC5DB6C06E1821D87D9AE9 /* MyAtlasUITests.swift */; };
 		439714AA5107F9B6F27B04DE /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75A1BF73FCD12A859001338 /* HistoryView.swift */; };
 		4A5E670522EDB1DF06334C94 /* AtlasStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE40963DE33599491E99FB12 /* AtlasStore.swift */; };
@@ -57,6 +63,12 @@
 		34C4FB7BAD4D05D370305F7F /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		4896FAF5D7A732710387BD26 /* MapProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapProvider.swift; sourceTree = "<group>"; };
 		BB1100120012001200120012 /* MapLibreAtlasMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapLibreAtlasMap.swift; sourceTree = "<group>"; };
+		BB1100130013001300130013 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		BB1100140014001400140014 /* mapstyle-bright.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "mapstyle-bright.json"; sourceTree = "<group>"; };
+		BB1100150015001500150015 /* mapstyle-dark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "mapstyle-dark.json"; sourceTree = "<group>"; };
+		BB1100160016001600160016 /* mapstyle-fiord.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "mapstyle-fiord.json"; sourceTree = "<group>"; };
+		BB1100170017001700170017 /* mapstyle-liberty.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "mapstyle-liberty.json"; sourceTree = "<group>"; };
+		BB1100180018001800180018 /* mapstyle-positron.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "mapstyle-positron.json"; sourceTree = "<group>"; };
 		498CAAA76628C9C99DD594B6 /* AtlasHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasHomeView.swift; sourceTree = "<group>"; };
 		55BCDFD94267E9D6B97C706D /* myatlas.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = myatlas.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6BB3D70440447E9609A4E72D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -180,9 +192,22 @@
 			isa = PBXGroup;
 			children = (
 				BB1100100010001000100010 /* Assets.xcassets */,
+				CC1100060006000600060006 /* MapStyles */,
 				34C4FB7BAD4D05D370305F7F /* README.md */,
 			);
 			path = Resources;
+			sourceTree = "<group>";
+		};
+		CC1100060006000600060006 /* MapStyles */ = {
+			isa = PBXGroup;
+			children = (
+				BB1100140014001400140014 /* mapstyle-bright.json */,
+				BB1100150015001500150015 /* mapstyle-dark.json */,
+				BB1100160016001600160016 /* mapstyle-fiord.json */,
+				BB1100170017001700170017 /* mapstyle-liberty.json */,
+				BB1100180018001800180018 /* mapstyle-positron.json */,
+			);
+			path = MapStyles;
 			sourceTree = "<group>";
 		};
 		5608DF9EA88AFC62629BE2FD /* Atlas */ = {
@@ -208,6 +233,7 @@
 			children = (
 				BB1100120012001200120012 /* MapLibreAtlasMap.swift */,
 				4896FAF5D7A732710387BD26 /* MapProvider.swift */,
+				BB1100130013001300130013 /* NetworkMonitor.swift */,
 			);
 			path = Maps;
 			sourceTree = "<group>";
@@ -371,6 +397,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA1100100010001000100010 /* Assets.xcassets in Resources */,
+				AA1100140014001400140014 /* mapstyle-bright.json in Resources */,
+				AA1100150015001500150015 /* mapstyle-dark.json in Resources */,
+				AA1100160016001600160016 /* mapstyle-fiord.json in Resources */,
+				AA1100170017001700170017 /* mapstyle-liberty.json in Resources */,
+				AA1100180018001800180018 /* mapstyle-positron.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -404,6 +435,7 @@
 				0FDE337200BFCC6FFBE4FB1D /* MapProvider.swift in Sources */,
 				742FEBAE9A072AFA7ECC9FDE /* MediaStore.swift in Sources */,
 				6F59A447CB253F5BD13ED790 /* Models.swift in Sources */,
+				AA1100130013001300130013 /* NetworkMonitor.swift in Sources */,
 				AA1100090009000900090009 /* OfflineVaultView.swift in Sources */,
 				AA1100080008000800080008 /* PlaceDetailView.swift in Sources */,
 				FAE9D6EB7D3AC434B3BC3F36 /* Theme.swift in Sources */,

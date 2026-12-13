@@ -225,8 +225,8 @@ struct PlaceDetailView: View {
             MapLibreMiniMapView(
                 coordinate: place.coordinate,
                 category: place.category,
-                styleURL: miniMapStyleURL,
                 zoomLevel: 14.0,
+                styleURL: miniMapStyleURL,
                 isInteractive: false
             )
             .frame(height: 192)
@@ -1009,8 +1009,8 @@ struct EditPlaceSheet: View {
                     MapLibreMiniMapView(
                         coordinate: Coordinate(latitude: clampedLatitude, longitude: clampedLongitude),
                         category: category,
-                        styleURL: miniMapStyleURL,
                         zoomLevel: 14.0,
+                        styleURL: miniMapStyleURL,
                         isInteractive: true
                     ) { coord in
                         latitude = min(90, max(-90, coord.latitude))

@@ -7,6 +7,7 @@ struct MyAtlasApp: App {
     @StateObject private var atlas = AtlasViewModel()
     @StateObject private var locationService = LocationService()
     @StateObject private var voiceService = VoiceRecorderService()
+    @StateObject private var networkMonitor = NetworkMonitor()
 
     init() {
         MapLibreRuntime.configureIfNeeded()
@@ -31,10 +32,17 @@ struct MyAtlasApp: App {
                 .environmentObject(atlas)
                 .environmentObject(locationService)
                 .environmentObject(voiceService)
+                .environmentObject(networkMonitor)
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .inactive || newPhase == .background {
+            switch newPhase {
+            case .active:
+                locationService.handleReturnToForeground()
+            case .inactive, .background:
                 atlas.flushPersistence()
+                locationService.handleEnterBackground()
+            @unknown default:
+                break
             }
         }
     }

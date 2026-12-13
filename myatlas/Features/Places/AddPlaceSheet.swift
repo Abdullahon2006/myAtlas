@@ -144,8 +144,8 @@ struct AddPlaceSheet: View {
             MapLibreMiniMapView(
                 coordinate: Coordinate(latitude: clampedLatitude, longitude: clampedLongitude),
                 category: category,
-                styleURL: miniMapStyleURL,
                 zoomLevel: 13.5,
+                styleURL: miniMapStyleURL,
                 isInteractive: true
             ) { tapped in
                 applyCoordinate(tapped, fillSubtitleIfEmpty: true)
