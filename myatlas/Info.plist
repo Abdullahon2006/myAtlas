@@ -18,8 +18,14 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>myatlas uses your location while the app is open to pin places and record walks.</string>
+	<string>myatlas uses your location to pin places and record walks, including while your screen is locked or you switch apps during an active walk.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>myatlas can continue recording an active walk if you switch apps or lock your screen. Location is stored only on this device.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>myatlas uses the camera so you can attach photos to places.</string>
 	<key>NSMicrophoneUsageDescription</key>

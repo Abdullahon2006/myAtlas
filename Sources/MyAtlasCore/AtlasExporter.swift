@@ -93,7 +93,10 @@ public enum AtlasExporter {
             for route in snapshot.routes.sorted(by: { $0.startedAt > $1.startedAt }) {
                 let km = String(format: "%.2f km", route.totalDistanceMeters / 1000.0)
                 let minutes = Int(route.duration / 60)
-                lines.append("- **\(route.title)** — \(dateFormatter.string(from: route.startedAt)) · \(km) · \(minutes) min (\(route.points.count) points)")
+                let elevationSuffix = route.elevationGainMeters >= 5
+                    ? " · +\(Int(route.elevationGainMeters.rounded())) m elev"
+                    : ""
+                lines.append("- **\(route.title)** — \(dateFormatter.string(from: route.startedAt)) · \(km) · \(minutes) min\(elevationSuffix) (\(route.points.count) points)")
                 if let note = route.note, !note.isEmpty {
                     lines.append("  \(note)")
                 }

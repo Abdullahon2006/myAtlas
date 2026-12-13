@@ -166,6 +166,8 @@ public struct AtlasRegion: Identifiable, Codable, Equatable, Sendable {
     public var downloadState: DownloadState
     public var bounds: RegionBounds?
     public var downloadedAt: Date?
+    public var tileCount: Int?
+    public var downloadedTileVersion: String?
 
     public init(
         id: UUID = UUID(),
@@ -175,7 +177,9 @@ public struct AtlasRegion: Identifiable, Codable, Equatable, Sendable {
         mapPackageSize: Int64,
         downloadState: DownloadState = .available,
         bounds: RegionBounds? = nil,
-        downloadedAt: Date? = nil
+        downloadedAt: Date? = nil,
+        tileCount: Int? = nil,
+        downloadedTileVersion: String? = nil
     ) {
         self.id = id
         self.slug = Self.sanitizedSlug(slug ?? Self.makeSlug(name: name, countryCode: countryCode, fallbackID: id), fallbackID: id)
@@ -185,10 +189,12 @@ public struct AtlasRegion: Identifiable, Codable, Equatable, Sendable {
         self.downloadState = downloadState
         self.bounds = bounds
         self.downloadedAt = downloadedAt
+        self.tileCount = tileCount
+        self.downloadedTileVersion = downloadedTileVersion
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, name, countryCode, mapPackageSize, downloadState, bounds, downloadedAt
+        case id, slug, name, countryCode, mapPackageSize, downloadState, bounds, downloadedAt, tileCount, downloadedTileVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -202,6 +208,8 @@ public struct AtlasRegion: Identifiable, Codable, Equatable, Sendable {
         slug = Self.sanitizedSlug(rawSlug ?? Self.makeSlug(name: name, countryCode: countryCode, fallbackID: id), fallbackID: id)
         bounds = try container.decodeIfPresent(RegionBounds.self, forKey: .bounds)
         downloadedAt = try container.decodeIfPresent(Date.self, forKey: .downloadedAt)
+        tileCount = try container.decodeIfPresent(Int.self, forKey: .tileCount)
+        downloadedTileVersion = try container.decodeIfPresent(String.self, forKey: .downloadedTileVersion)
     }
 
     public var catalogGroup: String {
@@ -448,6 +456,7 @@ public struct TravelRoute: Identifiable, Codable, Equatable, Sendable {
     public var points: [Coordinate]
     public var totalDistanceMeters: Double
     public var note: String?
+    public var activeDurationSeconds: TimeInterval?
 
     public init(
         id: UUID = UUID(),
@@ -456,7 +465,8 @@ public struct TravelRoute: Identifiable, Codable, Equatable, Sendable {
         endedAt: Date? = nil,
         points: [Coordinate],
         totalDistanceMeters: Double? = nil,
-        note: String? = nil
+        note: String? = nil,
+        activeDurationSeconds: TimeInterval? = nil
     ) {
         self.id = id
         self.title = title
@@ -466,11 +476,50 @@ public struct TravelRoute: Identifiable, Codable, Equatable, Sendable {
         let computed = totalDistanceMeters ?? TravelRoute.computeDistance(points)
         self.totalDistanceMeters = computed.isFinite ? max(0, computed) : 0
         self.note = note
+        self.activeDurationSeconds = activeDurationSeconds
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, startedAt, endedAt, points, totalDistanceMeters, note, activeDurationSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        points = try container.decode([Coordinate].self, forKey: .points)
+        let rawDistance = try container.decodeIfPresent(Double.self, forKey: .totalDistanceMeters)
+        let computed = rawDistance ?? TravelRoute.computeDistance(points)
+        totalDistanceMeters = computed.isFinite ? max(0, computed) : 0
+        note = try container.decodeIfPresent(String.self, forKey: .note)
+        activeDurationSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .activeDurationSeconds)
     }
 
     public var duration: TimeInterval {
-        guard let endedAt else { return 0 }
-        return max(0, endedAt.timeIntervalSince(startedAt))
+        max(0, activeDurationSeconds ?? (endedAt.map { $0.timeIntervalSince(startedAt) } ?? 0))
+    }
+
+    public var elevationGainMeters: Double {
+        var gain = 0.0
+        var previousAltitude: Double?
+        for point in points {
+            guard let altitude = point.altitude, altitude.isFinite else { continue }
+            if let previous = previousAltitude {
+                let delta = altitude - previous
+                if delta >= 2.0 {
+                    gain += delta
+                }
+            }
+            previousAltitude = altitude
+        }
+        return gain
+    }
+
+    public var averagePaceSecondsPerKm: Double? {
+        guard totalDistanceMeters >= 50 && duration >= 10 else { return nil }
+        return duration / (totalDistanceMeters / 1000.0)
     }
 
     public static func computeDistance(_ points: [Coordinate]) -> Double {
@@ -483,6 +532,31 @@ public struct TravelRoute: Identifiable, Codable, Equatable, Sendable {
             }
         }
         return total
+    }
+}
+
+public struct ActiveWalkDraft: Codable, Equatable, Sendable {
+    public var title: String
+    public var startedAt: Date
+    public var points: [Coordinate]
+    public var distanceMeters: Double
+    public var accumulatedActiveSeconds: TimeInterval
+    public var savedAt: Date
+
+    public init(
+        title: String,
+        startedAt: Date,
+        points: [Coordinate],
+        distanceMeters: Double,
+        accumulatedActiveSeconds: TimeInterval,
+        savedAt: Date = .now
+    ) {
+        self.title = title
+        self.startedAt = startedAt
+        self.points = points
+        self.distanceMeters = distanceMeters
+        self.accumulatedActiveSeconds = accumulatedActiveSeconds
+        self.savedAt = savedAt
     }
 }
 

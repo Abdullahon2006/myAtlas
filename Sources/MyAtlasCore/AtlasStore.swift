@@ -472,7 +472,7 @@ public actor AtlasStore {
             try? mutableParent.setResourceValues(resourceValues)
 
             #if os(iOS)
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             #else
             try data.write(to: url, options: .atomic)
             #endif
