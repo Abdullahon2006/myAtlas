@@ -12,6 +12,22 @@ final class AtlasViewModel: ObservableObject {
     @Published private(set) var mediaStorage = MediaStorageBreakdown(photoBytes: 0, thumbnailBytes: 0, voiceBytes: 0)
     @Published private(set) var actualMapPackBytes: Int64 = 0
     @Published private(set) var downloadedPackBytesBySlug: [String: Int64] = [:]
+    @Published private(set) var downloadedTilesBySlug: [String: UInt64] = [:]
+    @Published private(set) var activeDownloadProgress: [UUID: OfflineDownloadProgress] = [:]
+    @Published private(set) var staleRegionSlugs: Set<String> = []
+    @Published private(set) var recentPlaces: [Place] = []
+    @Published private(set) var sortedRoutes: [TravelRoute] = []
+    @Published private(set) var summaryStats = AtlasSummaryStats(
+        totalPlaces: 0,
+        favoritePlaces: 0,
+        downloadedRegions: 0,
+        downloadedMapBytes: 0,
+        photoCount: 0,
+        voiceNoteCount: 0,
+        journalEntryCount: 0,
+        routeCount: 0,
+        totalRouteDistanceMeters: 0
+    )
     @Published var bannerErrorMessage: String?
     @Published private(set) var lastSaveFeedbackID = UUID()
 
@@ -25,6 +41,8 @@ final class AtlasViewModel: ObservableObject {
     private var downloadTokens: [UUID: UUID] = [:]
     private let thumbnailCache: NSCache<NSString, UIImage>
     private var pendingStoreTail: Task<Void, Never>?
+    private var attachmentsByPlaceID: [UUID: [PlaceAttachment]] = [:]
+    private var entriesByPlaceID: [UUID: [JournalEntry]] = [:]
 
     init(
         store: AtlasStore? = nil,
@@ -55,8 +73,10 @@ final class AtlasViewModel: ObservableObject {
         self.attachments = resolvedStore.initialAttachments
         self.routes = resolvedStore.initialRoutes
 
+        rebuildDerivedCaches()
+
         Task {
-            await refreshStorageMetrics()
+            await reconcileOfflinePacks()
         }
     }
 
@@ -66,12 +86,8 @@ final class AtlasViewModel: ObservableObject {
         regions.filter { $0.downloadState.isDownloaded }
     }
 
-    var recentPlaces: [Place] {
-        places.sorted { $0.visitedAt > $1.visitedAt }
-    }
-
-    var sortedRoutes: [TravelRoute] {
-        routes.sorted { $0.startedAt > $1.startedAt }
+    var hasActiveDownloads: Bool {
+        !downloadTasks.isEmpty
     }
 
     var availableCatalogRegions: [AtlasRegion] {
@@ -87,31 +103,29 @@ final class AtlasViewModel: ObservableObject {
         return nil
     }
 
-    var summaryStats: AtlasSummaryStats {
-        let downloaded = downloadedRegions
-        return AtlasSummaryStats(
-            totalPlaces: places.count,
-            favoritePlaces: places.filter(\.isFavorite).count,
-            downloadedRegions: downloaded.count,
-            downloadedMapBytes: downloaded.reduce(0) { $0 + $1.mapPackageSize },
-            photoCount: attachments.filter { $0.kind == .photo }.count,
-            voiceNoteCount: attachments.filter { $0.kind == .voice }.count,
-            journalEntryCount: entries.count,
-            routeCount: routes.count,
-            totalRouteDistanceMeters: routes.reduce(0) { $0 + $1.totalDistanceMeters }
-        )
+    func downloadedTiles(for region: AtlasRegion) -> UInt64? {
+        guard region.downloadState.isDownloaded else { return nil }
+        if let tiles = downloadedTilesBySlug[region.slug], tiles > 0 {
+            return tiles
+        }
+        return region.tileCount.map { UInt64(max(0, $0)) }
+    }
+
+    /// The first downloaded region whose bounds contain `coordinate`, if any.
+    func containingDownloadedRegion(for coordinate: Coordinate) -> AtlasRegion? {
+        downloadedRegions.first { region in
+            guard let bounds = region.bounds else { return false }
+            return abs(coordinate.latitude - bounds.centerLatitude) <= abs(bounds.latitudeDelta) / 2.0
+                && abs(coordinate.longitude - bounds.centerLongitude) <= abs(bounds.longitudeDelta) / 2.0
+        }
     }
 
     func attachments(for placeID: UUID) -> [PlaceAttachment] {
-        attachments
-            .filter { $0.placeID == placeID }
-            .sorted { $0.createdAt > $1.createdAt }
+        attachmentsByPlaceID[placeID] ?? []
     }
 
     func entries(for placeID: UUID) -> [JournalEntry] {
-        entries
-            .filter { $0.placeID == placeID }
-            .sorted { $0.createdAt > $1.createdAt }
+        entriesByPlaceID[placeID] ?? []
     }
 
     func filteredPlaces(
@@ -120,15 +134,12 @@ final class AtlasViewModel: ObservableObject {
         mediaFilter: PlaceMediaFilter = .all
     ) -> [Place] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let entriesByPlace = Dictionary(grouping: entries, by: \.placeID)
-        let attachmentsByPlace = Dictionary(grouping: attachments, by: \.placeID)
-
         return recentPlaces.filter { place in
             if let category, place.category != category {
                 return false
             }
 
-            let placeAttachments = attachmentsByPlace[place.id] ?? []
+            let placeAttachments = attachmentsByPlaceID[place.id] ?? []
             switch mediaFilter {
             case .all:
                 break
@@ -140,7 +151,7 @@ final class AtlasViewModel: ObservableObject {
                 if !placeAttachments.contains(where: { $0.kind == .voice }) { return false }
             case .withNotes:
                 let hasNote = !(place.note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-                let hasEntries = !(entriesByPlace[place.id]?.isEmpty ?? true)
+                let hasEntries = !(entriesByPlaceID[place.id]?.isEmpty ?? true)
                 if !hasNote && !hasEntries { return false }
             }
 
@@ -151,7 +162,7 @@ final class AtlasViewModel: ObservableObject {
                 || place.category.displayName.localizedCaseInsensitiveContains(trimmed) {
                 return true
             }
-            return (entriesByPlace[place.id] ?? []).contains {
+            return (entriesByPlaceID[place.id] ?? []).contains {
                 $0.body.localizedCaseInsensitiveContains(trimmed)
                     || ($0.title?.localizedCaseInsensitiveContains(trimmed) ?? false)
             }
@@ -160,7 +171,7 @@ final class AtlasViewModel: ObservableObject {
 
     // MARK: - Regions
 
-    func download(region: AtlasRegion) {
+    func download(region: AtlasRegion, forceRefresh: Bool = false) {
         if let existing = regions.first(where: { $0.id == region.id || $0.slug == region.slug }),
            existing.downloadState.isDownloading || downloadTasks[existing.id] != nil {
             return
@@ -174,23 +185,27 @@ final class AtlasViewModel: ObservableObject {
         let provider = mapProvider
         downloadTasks[target.id] = Task { [weak self] in
             do {
-                try await provider.downloadRegion(target) { [weak self] progress in
+                try await provider.downloadRegion(target, forceRefresh: forceRefresh) { [weak self] progress in
                     Task { @MainActor [weak self] in
                         self?.setDownloadProgress(progress, for: target.id, token: token)
                     }
                 }
                 guard !Task.isCancelled, let self, self.downloadTokens[target.id] == token else { return }
+                self.activeDownloadProgress[target.id] = nil
                 self.finishDownload(for: target.id, token: token)
-                await self.refreshStorageMetrics()
+                self.staleRegionSlugs.remove(target.slug)
+                await self.reconcileOfflinePacks()
             } catch is CancellationError {
                 guard let self, self.downloadTokens[target.id] == token else { return }
                 self.downloadTasks[target.id] = nil
                 self.downloadTokens[target.id] = nil
+                self.activeDownloadProgress[target.id] = nil
                 self.setRegionState(.available, for: target.id, persistImmediately: true)
             } catch {
                 guard let self, self.downloadTokens[target.id] == token else { return }
                 self.downloadTasks[target.id] = nil
                 self.downloadTokens[target.id] = nil
+                self.activeDownloadProgress[target.id] = nil
                 self.setRegionState(.failed(message: error.localizedDescription), for: target.id, persistImmediately: true)
             }
         }
@@ -200,6 +215,7 @@ final class AtlasViewModel: ObservableObject {
         downloadTasks[region.id]?.cancel()
         downloadTasks[region.id] = nil
         downloadTokens[region.id] = nil
+        activeDownloadProgress[region.id] = nil
         setRegionState(.available, for: region.id, persistImmediately: true)
     }
 
@@ -207,12 +223,15 @@ final class AtlasViewModel: ObservableObject {
         downloadTasks[region.id]?.cancel()
         downloadTasks[region.id] = nil
         downloadTokens[region.id] = nil
+        activeDownloadProgress[region.id] = nil
         regions.removeAll { $0.id == region.id }
+        staleRegionSlugs.remove(region.slug)
+        rebuildDerivedCaches()
         try? await mapProvider.removeRegion(region)
         await enqueueStoreWork { store in
             await store.remove(regionID: region.id)
         }
-        await refreshStorageMetrics()
+        await reconcileOfflinePacks()
     }
 
     func addCustomRegion(name: String, countryCode: String = "CUSTOM", bounds: RegionBounds?) {
@@ -263,6 +282,7 @@ final class AtlasViewModel: ObservableObject {
         )
 
         places.insert(place, at: 0)
+        rebuildDerivedCaches()
         await enqueueStoreWork { store in
             await store.add(place: place)
         }
@@ -286,6 +306,7 @@ final class AtlasViewModel: ObservableObject {
             return
         }
         places.insert(place, at: 0)
+        rebuildDerivedCaches()
         lastSaveFeedbackID = UUID()
         enqueueStoreFireAndForget { store in
             await store.add(place: place)
@@ -296,8 +317,9 @@ final class AtlasViewModel: ObservableObject {
         guard let index = places.firstIndex(where: { $0.id == place.id }) else { return }
         var updated = place
         updated.updatedAt = .now
-        updated.attachmentCount = attachments.filter { $0.placeID == place.id }.count
+        updated.attachmentCount = attachmentsByPlaceID[place.id]?.count ?? 0
         places[index] = updated
+        rebuildDerivedCaches()
         let placeToSave = updated
         enqueueStoreFireAndForget { store in
             await store.update(place: placeToSave)
@@ -318,6 +340,7 @@ final class AtlasViewModel: ObservableObject {
         for item in removedAttachments {
             thumbnailCache.removeObject(forKey: item.id.uuidString as NSString)
         }
+        rebuildDerivedCaches()
 
         enqueueStoreFireAndForget { [weak self] store in
             let deleted = await store.delete(placeID: place.id)
@@ -333,6 +356,7 @@ final class AtlasViewModel: ObservableObject {
         if let index = places.firstIndex(where: { $0.id == entry.placeID }) {
             places[index].updatedAt = .now
         }
+        rebuildDerivedCaches()
         lastSaveFeedbackID = UUID()
         enqueueStoreFireAndForget { store in
             await store.add(entry: entry)
@@ -345,6 +369,7 @@ final class AtlasViewModel: ObservableObject {
         if let placeIdx = places.firstIndex(where: { $0.id == entry.placeID }) {
             places[placeIdx].updatedAt = .now
         }
+        rebuildDerivedCaches()
         enqueueStoreFireAndForget { store in
             await store.update(entry: entry)
         }
@@ -352,6 +377,7 @@ final class AtlasViewModel: ObservableObject {
 
     func delete(entry: JournalEntry) {
         entries.removeAll { $0.id == entry.id }
+        rebuildDerivedCaches()
         enqueueStoreFireAndForget { store in
             await store.delete(entryID: entry.id)
         }
@@ -389,6 +415,7 @@ final class AtlasViewModel: ObservableObject {
             }
 
             attachments.insert(attachment, at: 0)
+            rebuildDerivedCaches()
             syncAttachmentCountLocally(for: placeID)
             await enqueueStoreWork { store in
                 await store.add(attachment: attachment)
@@ -422,6 +449,7 @@ final class AtlasViewModel: ObservableObject {
             }
 
             attachments.insert(attachment, at: 0)
+            rebuildDerivedCaches()
             syncAttachmentCountLocally(for: placeID)
             await enqueueStoreWork { store in
                 await store.add(attachment: attachment)
@@ -434,6 +462,7 @@ final class AtlasViewModel: ObservableObject {
 
     func delete(attachment: PlaceAttachment) {
         attachments.removeAll { $0.id == attachment.id }
+        rebuildDerivedCaches()
         thumbnailCache.removeObject(forKey: attachment.id.uuidString as NSString)
         syncAttachmentCountLocally(for: attachment.placeID)
 
@@ -486,6 +515,7 @@ final class AtlasViewModel: ObservableObject {
 
     func add(route: TravelRoute) {
         routes.insert(route, at: 0)
+        rebuildDerivedCaches()
         lastSaveFeedbackID = UUID()
         enqueueStoreFireAndForget { store in
             await store.add(route: route)
@@ -495,6 +525,7 @@ final class AtlasViewModel: ObservableObject {
     func update(route: TravelRoute) {
         guard let index = routes.firstIndex(where: { $0.id == route.id }) else { return }
         routes[index] = route
+        rebuildDerivedCaches()
         enqueueStoreFireAndForget { store in
             await store.update(route: route)
         }
@@ -502,6 +533,7 @@ final class AtlasViewModel: ObservableObject {
 
     func delete(route: TravelRoute) {
         routes.removeAll { $0.id == route.id }
+        rebuildDerivedCaches()
         enqueueStoreFireAndForget { store in
             await store.delete(routeID: route.id)
         }
@@ -555,8 +587,9 @@ final class AtlasViewModel: ObservableObject {
         self.entries = await store.allEntries()
         self.attachments = await store.allAttachments()
         self.routes = await store.allRoutes()
+        rebuildDerivedCaches()
         thumbnailCache.removeAllObjects()
-        await refreshStorageMetrics()
+        await reconcileOfflinePacks()
         lastSaveFeedbackID = UUID()
         return archive.snapshot.places.count
     }
@@ -601,12 +634,38 @@ final class AtlasViewModel: ObservableObject {
     }
 
     private func syncAttachmentCountLocally(for placeID: UUID) {
+        defer { rebuildDerivedCaches() }
         guard let index = places.firstIndex(where: { $0.id == placeID }) else { return }
         places[index].attachmentCount = attachments.filter { $0.placeID == placeID }.count
         places[index].updatedAt = .now
     }
 
+    /// Rebuilds sorted lists, per-place indexes and summary stats after any change to the source collections.
+    private func rebuildDerivedCaches() {
+        recentPlaces = places.sorted { $0.visitedAt > $1.visitedAt }
+        sortedRoutes = routes.sorted { $0.startedAt > $1.startedAt }
+
+        attachmentsByPlaceID = Dictionary(grouping: attachments, by: \.placeID)
+            .mapValues { $0.sorted { $0.createdAt > $1.createdAt } }
+        entriesByPlaceID = Dictionary(grouping: entries, by: \.placeID)
+            .mapValues { $0.sorted { $0.createdAt > $1.createdAt } }
+
+        let downloaded = regions.filter { $0.downloadState.isDownloaded }
+        summaryStats = AtlasSummaryStats(
+            totalPlaces: places.count,
+            favoritePlaces: places.filter(\.isFavorite).count,
+            downloadedRegions: downloaded.count,
+            downloadedMapBytes: downloaded.reduce(0) { $0 + $1.mapPackageSize },
+            photoCount: attachments.filter { $0.kind == .photo }.count,
+            voiceNoteCount: attachments.filter { $0.kind == .voice }.count,
+            journalEntryCount: entries.count,
+            routeCount: routes.count,
+            totalRouteDistanceMeters: routes.reduce(0) { $0 + $1.totalDistanceMeters }
+        )
+    }
+
     private func upsertRegion(_ region: AtlasRegion, state: DownloadState, persistImmediately: Bool) {
+        let wasDownloaded = regions.first(where: { $0.id == region.id || $0.slug == region.slug })?.downloadState.isDownloaded ?? false
         var updated = region
         updated.downloadState = state
         if case .downloaded = state {
@@ -615,9 +674,23 @@ final class AtlasViewModel: ObservableObject {
         regions.removeAll { $0.id == updated.id || $0.slug == updated.slug }
         regions.append(updated)
         regions.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // Progress ticks never change the derived caches; only rebuild when the downloaded set can change.
+        if wasDownloaded || state.isDownloaded {
+            rebuildDerivedCaches()
+        }
         let regionToSave = updated
         enqueueStoreFireAndForget { store in
             await store.upsert(region: regionToSave, persistImmediately: persistImmediately)
+        }
+    }
+
+    /// Replaces a region in place without touching its download state or timestamps.
+    private func replaceRegion(_ region: AtlasRegion, persistImmediately: Bool) {
+        guard let index = regions.firstIndex(where: { $0.id == region.id }) else { return }
+        regions[index] = region
+        rebuildDerivedCaches()
+        enqueueStoreFireAndForget { store in
+            await store.upsert(region: region, persistImmediately: persistImmediately)
         }
     }
 
@@ -626,9 +699,10 @@ final class AtlasViewModel: ObservableObject {
         upsertRegion(region, state: state, persistImmediately: persistImmediately)
     }
 
-    private func setDownloadProgress(_ progress: Double, for id: UUID, token: UUID) {
+    private func setDownloadProgress(_ progress: OfflineDownloadProgress, for id: UUID, token: UUID) {
         guard downloadTokens[id] == token, downloadTasks[id] != nil else { return }
-        setRegionState(.downloading(progress: progress), for: id, persistImmediately: false)
+        activeDownloadProgress[id] = progress
+        setRegionState(.downloading(progress: progress.fraction), for: id, persistImmediately: false)
     }
 
     private func finishDownload(for id: UUID, token: UUID) {
@@ -639,11 +713,72 @@ final class AtlasViewModel: ObservableObject {
         lastSaveFeedbackID = UUID()
     }
 
+    /// Refreshes media storage figures and the on-disk map pack total.
     private func refreshStorageMetrics() async {
         if let mediaStore {
             mediaStorage = await mediaStore.storageBreakdown()
         }
         actualMapPackBytes = await mapProvider.totalStoredPackBytes()
-        downloadedPackBytesBySlug = await mapProvider.downloadedBytesBySlug()
+    }
+
+    /// Syncs persisted region state with the offline packs actually stored on disk:
+    /// byte and tile counts, regions whose pack vanished, and tile-version staleness.
+    func reconcileOfflinePacks() async {
+        if let mediaStore {
+            mediaStorage = await mediaStore.storageBreakdown()
+        }
+
+        let packs = await mapProvider.storedPacks()
+        let completePacks = packs.filter(\.isComplete)
+        downloadedPackBytesBySlug = Dictionary(
+            completePacks.map { ($0.slug, $0.bytesOnDisk) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        downloadedTilesBySlug = Dictionary(
+            completePacks.map { ($0.slug, $0.completedTiles) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        actualMapPackBytes = await mapProvider.totalStoredPackBytes()
+
+        guard mapProvider.configuration.hasLicensedTileSource else { return }
+
+        let validPacks = packs.filter { $0.isComplete && $0.bytesOnDisk > 0 && $0.completedTiles > 0 }
+        let validBySlug = Dictionary(validPacks.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
+        let validByRegionID = Dictionary(validPacks.map { ($0.regionID, $0) }, uniquingKeysWith: { first, _ in first })
+
+        // No suspension points below: `regions` cannot change while we iterate.
+        for region in regions where region.downloadState.isDownloaded {
+            let sanitizedSlug = AtlasRegion.sanitizedSlug(region.slug, fallbackID: region.id)
+            guard let pack = validByRegionID[region.id] ?? validBySlug[sanitizedSlug] else {
+                var downgraded = region
+                downgraded.downloadState = .available
+                downgraded.downloadedAt = nil
+                downgraded.tileCount = nil
+                downgraded.downloadedTileVersion = nil
+                staleRegionSlugs.remove(region.slug)
+                replaceRegion(downgraded, persistImmediately: true)
+                continue
+            }
+
+            var synced = region
+            synced.tileCount = Int(clamping: pack.completedTiles)
+            synced.downloadedTileVersion = pack.downloadedTileVersion
+            if synced != region {
+                replaceRegion(synced, persistImmediately: true)
+            }
+        }
+
+        guard regions.contains(where: { $0.downloadState.isDownloaded && $0.downloadedTileVersion != nil }),
+              let liveVersion = await MapLibreRuntime.fetchLivePlanetTileVersion() else {
+            return
+        }
+        staleRegionSlugs = Set(
+            regions
+                .filter { region in
+                    guard region.downloadState.isDownloaded, let version = region.downloadedTileVersion else { return false }
+                    return version != liveVersion
+                }
+                .map(\.slug)
+        )
     }
 }
