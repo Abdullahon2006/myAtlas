@@ -179,6 +179,7 @@ struct StoredOfflinePackInfo: Equatable, Sendable {
     let bytesOnDisk: Int64
     let completedTiles: UInt64
     let downloadedTileVersion: String?
+    let isStateUnknown: Bool
 
     init(
         regionID: UUID,
@@ -186,7 +187,8 @@ struct StoredOfflinePackInfo: Equatable, Sendable {
         isComplete: Bool,
         bytesOnDisk: Int64,
         completedTiles: UInt64,
-        downloadedTileVersion: String? = nil
+        downloadedTileVersion: String? = nil,
+        isStateUnknown: Bool = false
     ) {
         self.regionID = regionID
         self.slug = slug
@@ -194,6 +196,7 @@ struct StoredOfflinePackInfo: Equatable, Sendable {
         self.bytesOnDisk = bytesOnDisk
         self.completedTiles = completedTiles
         self.downloadedTileVersion = downloadedTileVersion
+        self.isStateUnknown = isStateUnknown
     }
 }
 
@@ -393,8 +396,41 @@ final class MapLibreOfflineMapProvider: MapProvider, @unchecked Sendable {
     }
 
     @MainActor
+    fileprivate static func resolvePackStates(_ packs: [MLNOfflinePack], timeoutSeconds: Double = 3.0) async {
+        let unknownPacks = packs.filter { $0.state == .unknown }
+        guard !unknownPacks.isEmpty else { return }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let gate = PackProgressGate(packs: unknownPacks, continuation: continuation)
+
+            gate.observer = NotificationCenter.default.addObserver(
+                forName: NSNotification.Name.MLNOfflinePackProgressChanged,
+                object: nil,
+                queue: .main
+            ) { notification in
+                MainActor.assumeIsolated {
+                    guard let updated = notification.object as? MLNOfflinePack else { return }
+                    gate.handleUpdate(for: updated)
+                }
+            }
+
+            for pack in unknownPacks {
+                pack.requestProgress()
+            }
+
+            if !gate.hasFinished {
+                gate.timeoutTask = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(timeoutSeconds))
+                    gate.finish()
+                }
+            }
+        }
+    }
+
+    @MainActor
     private static func computeTotalStoredPackBytes() async -> Int64 {
         let packs = await awaitPacksLoaded()
+        await resolvePackStates(packs)
         let packSum = packs.reduce(Int64(0)) { partial, pack in
             partial + Int64(pack.progress.countOfBytesCompleted)
         }
@@ -411,11 +447,13 @@ final class MapLibreOfflineMapProvider: MapProvider, @unchecked Sendable {
     @MainActor
     private static func collectStoredPacks() async -> [StoredOfflinePackInfo] {
         let packs = await awaitPacksLoaded()
+        await resolvePackStates(packs)
         var results: [StoredOfflinePackInfo] = []
         results.reserveCapacity(packs.count)
         for pack in packs {
             guard let context = PackContext.decode(from: pack.context) else { continue }
             let progress = pack.progress
+            let isUnknown = pack.state == .unknown
             let isComplete = pack.state == .complete
                 && progress.countOfBytesCompleted > 0
                 && progress.countOfResourcesCompleted > 0
@@ -426,11 +464,49 @@ final class MapLibreOfflineMapProvider: MapProvider, @unchecked Sendable {
                     isComplete: isComplete,
                     bytesOnDisk: Int64(progress.countOfBytesCompleted),
                     completedTiles: progress.countOfTilesCompleted,
-                    downloadedTileVersion: context.tileVersion
+                    downloadedTileVersion: context.tileVersion,
+                    isStateUnknown: isUnknown
                 )
             )
         }
         return results
+    }
+}
+
+@MainActor
+private final class PackProgressGate {
+    private var pendingIDs: Set<ObjectIdentifier>
+    private(set) var hasFinished = false
+    var observer: NSObjectProtocol?
+    var timeoutTask: Task<Void, Never>?
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(packs: [MLNOfflinePack], continuation: CheckedContinuation<Void, Never>) {
+        self.pendingIDs = Set(packs.map(ObjectIdentifier.init))
+        self.continuation = continuation
+    }
+
+    func handleUpdate(for pack: MLNOfflinePack) {
+        let id = ObjectIdentifier(pack)
+        guard pendingIDs.contains(id), pack.state != .unknown else { return }
+        pendingIDs.remove(id)
+        if pendingIDs.isEmpty {
+            finish()
+        }
+    }
+
+    func finish() {
+        guard !hasFinished else { return }
+        hasFinished = true
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+            self.observer = nil
+        }
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        let pending = continuation
+        continuation = nil
+        pending?.resume()
     }
 }
 
@@ -540,7 +616,14 @@ private final class PackDownloadSession {
     }
 
     func run() async throws {
+        if isFinished || Task.isCancelled {
+            throw CancellationError()
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            if self.isFinished || Task.isCancelled {
+                continuation.resume(throwing: CancellationError())
+                return
+            }
             self.continuation = continuation
             self.start()
         }
@@ -603,6 +686,8 @@ private final class PackDownloadSession {
             }
 
             if let existing = matching.first {
+                await MapLibreOfflineMapProvider.resolvePackStates([existing])
+                guard !self.isFinished else { return }
                 let progress = existing.progress
                 if existing.state == .complete {
                     if progress.countOfBytesCompleted > 0 && progress.countOfResourcesCompleted > 0 {

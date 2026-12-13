@@ -745,11 +745,18 @@ final class AtlasViewModel: ObservableObject {
         let validPacks = packs.filter { $0.isComplete && $0.bytesOnDisk > 0 && $0.completedTiles > 0 }
         let validBySlug = Dictionary(validPacks.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
         let validByRegionID = Dictionary(validPacks.map { ($0.regionID, $0) }, uniquingKeysWith: { first, _ in first })
+        let unknownPacks = packs.filter(\.isStateUnknown)
+        let unknownBySlug = Dictionary(unknownPacks.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
+        let unknownByRegionID = Dictionary(unknownPacks.map { ($0.regionID, $0) }, uniquingKeysWith: { first, _ in first })
 
         // No suspension points below: `regions` cannot change while we iterate.
         for region in regions where region.downloadState.isDownloaded {
             let sanitizedSlug = AtlasRegion.sanitizedSlug(region.slug, fallbackID: region.id)
             guard let pack = validByRegionID[region.id] ?? validBySlug[sanitizedSlug] else {
+                if unknownByRegionID[region.id] != nil || unknownBySlug[sanitizedSlug] != nil {
+                    // Pack state hasn't settled from SQLite yet; keep its downloaded state.
+                    continue
+                }
                 var downgraded = region
                 downgraded.downloadState = .available
                 downgraded.downloadedAt = nil

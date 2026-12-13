@@ -159,6 +159,11 @@ final class MyAtlasAppTests: XCTestCase {
         validPackRegion.downloadState = .downloaded
         validPackRegion.downloadedAt = .now
 
+        var unknownStateRegion = AtlasCatalog.regions[2]
+        unknownStateRegion.downloadState = .downloaded
+        unknownStateRegion.downloadedAt = .now
+        unknownStateRegion.tileCount = 120
+
         let storedPacks = [
             StoredOfflinePackInfo(
                 regionID: validPackRegion.id,
@@ -167,6 +172,15 @@ final class MyAtlasAppTests: XCTestCase {
                 bytesOnDisk: 18_500_000,
                 completedTiles: 420,
                 downloadedTileVersion: nil
+            ),
+            StoredOfflinePackInfo(
+                regionID: unknownStateRegion.id,
+                slug: unknownStateRegion.slug,
+                isComplete: false,
+                bytesOnDisk: 0,
+                completedTiles: 0,
+                downloadedTileVersion: nil,
+                isStateUnknown: true
             )
         ]
 
@@ -175,7 +189,7 @@ final class MyAtlasAppTests: XCTestCase {
             packs: storedPacks
         )
         let store = AtlasStore(
-            regions: [missingPackRegion, validPackRegion],
+            regions: [missingPackRegion, validPackRegion, unknownStateRegion],
             persistenceURL: tempRoot.appendingPathComponent("atlas.json")
         )
         let mediaStore = try MediaStore(baseDirectory: tempRoot.appendingPathComponent("Media", isDirectory: true))
@@ -195,6 +209,10 @@ final class MyAtlasAppTests: XCTestCase {
         XCTAssertEqual(viewModel.downloadedBytes(for: reconciledValid), 18_500_000)
         XCTAssertEqual(viewModel.downloadedTiles(for: reconciledValid), 420)
         XCTAssertEqual(viewModel.actualMapPackBytes, 18_500_000)
+
+        let reconciledUnknown = try XCTUnwrap(viewModel.regions.first { $0.id == unknownStateRegion.id })
+        XCTAssertEqual(reconciledUnknown.downloadState, .downloaded)
+        XCTAssertEqual(reconciledUnknown.tileCount, 120)
     }
 
     func testDerivedCachesUpdateAcrossPlaceEntryAndRouteMutations() async throws {

@@ -1147,8 +1147,10 @@ struct AtlasHomeView: View {
 
     private func resetCompass() {
         resetCompassToken = UUID()
-        mapHeading = 0
-        mapPitch = 0
+        if reduceMotion {
+            mapHeading = 0
+            mapPitch = 0
+        }
         if selectedMapStyle == .satellite {
             let center = visibleRegion?.center
                 ?? CLLocationCoordinate2D(latitude: cameraRequest.centerLatitude, longitude: cameraRequest.centerLongitude)

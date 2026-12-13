@@ -396,7 +396,7 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             let cam = uiView.camera
             cam.heading = 0
             cam.pitch = 0
-            uiView.setCamera(cam, withDuration: 0.3, animationTimingFunction: nil)
+            uiView.setCamera(cam, withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.3, animationTimingFunction: nil)
         }
 
         if context.coordinator.lastCameraToken != cameraRequest.token {

@@ -795,9 +795,9 @@ private struct ZoomablePhotoSlide: View {
             ZStack {
                 Color.black
                 if let fullImage {
-                    let magnification = MagnificationGesture()
+                    let magnification = MagnifyGesture()
                         .onChanged { value in
-                            scale = min(max(lastScale * value, 1.0), 4.0)
+                            scale = min(max(lastScale * value.magnification, 1.0), 4.0)
                         }
                         .onEnded { _ in
                             if scale <= 1.02 {
