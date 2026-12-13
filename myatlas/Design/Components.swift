@@ -18,12 +18,30 @@ struct AdaptiveStack<Content: View>: View {
 }
 
 /// Applies adaptive floating chrome that respects Reduce Transparency and Increase Contrast.
+/// Uses Liquid Glass on iOS 26+ and a material/surface fallback everywhere else.
 struct FloatingChromeModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     let shape: S
+    var isInteractive: Bool = false
 
+    @ViewBuilder
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !reduceTransparency && contrast != .increased {
+            content
+                .glassEffect(isInteractive ? .regular.interactive() : .regular, in: shape)
+                .overlay(shape.strokeBorder(Color.atlasHairline.opacity(0.6), lineWidth: 0.5))
+        } else {
+            fallbackChrome(content: content)
+        }
+        #else
+        fallbackChrome(content: content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackChrome(content: Content) -> some View {
         let fillStyle = reduceTransparency ? AnyShapeStyle(Color.atlasSurface) : AnyShapeStyle(.regularMaterial)
         let borderColor = contrast == .increased ? Color.atlasContrastBorder : Color.atlasHairline
         let borderWidth: CGFloat = contrast == .increased ? 1.5 : 1
@@ -35,12 +53,87 @@ struct FloatingChromeModifier<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func floatingChrome<S: InsettableShape>(in shape: S) -> some View {
-        modifier(FloatingChromeModifier(shape: shape))
+    func floatingChrome<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
+        modifier(FloatingChromeModifier(shape: shape, isInteractive: interactive))
     }
 
     func cardSurface(cornerRadius: CGFloat = 16) -> some View {
         modifier(CardSurfaceModifier(cornerRadius: cornerRadius))
+    }
+}
+
+/// Floating map compass: the needle counter-rotates with the camera heading and tilts with its pitch.
+/// Tapping it resets the map to north.
+struct AtlasCompassButton: View {
+    let heading: Double
+    var pitch: CGFloat = 0
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var normalizedHeading: Int {
+        let wrapped = (heading.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        return Int(wrapped.rounded())
+    }
+
+    var body: some View {
+        Button(action: action) {
+            compassDial
+                .frame(width: 44, height: 44)
+                .floatingChrome(in: Circle(), interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityLabel("Reset map to north")
+        .accessibilityValue("\(normalizedHeading) degrees")
+        .accessibilityIdentifier("atlas-compass-button")
+    }
+
+    private var compassDial: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(Color.atlasHairline, lineWidth: 1)
+                .frame(width: 30, height: 30)
+            Capsule()
+                .fill(Color.atlasInk.opacity(0.35))
+                .frame(width: 1.5, height: 4)
+                .offset(y: -13.5)
+            ZStack {
+                CompassNeedle(pointsNorth: true)
+                    .fill(Color.atlasClay)
+                CompassNeedle(pointsNorth: false)
+                    .fill(Color.atlasInk.opacity(0.35))
+                Circle()
+                    .fill(Color.atlasSurface)
+                    .frame(width: 3, height: 3)
+            }
+            .frame(width: 20, height: 20)
+            .rotationEffect(.degrees(-heading))
+            .rotation3DEffect(
+                .degrees(reduceMotion ? 0 : min(35, Double(pitch)) * 0.6),
+                axis: (x: 1, y: 0, z: 0)
+            )
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// One half of the compass needle: a narrow triangle from the pivot to the north or south tip.
+private struct CompassNeedle: Shape {
+    let pointsNorth: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let midX = rect.midX
+        let midY = rect.midY
+        let halfWidth = rect.width * 0.17
+        let tipY = pointsNorth ? rect.minY : rect.maxY
+        var path = Path()
+        path.move(to: CGPoint(x: midX, y: tipY))
+        path.addLine(to: CGPoint(x: midX + halfWidth, y: midY))
+        path.addLine(to: CGPoint(x: midX - halfWidth, y: midY))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -304,5 +397,21 @@ enum DistanceFormatting {
             return "\(Int(max(0, meters).rounded())) m"
         }
         return String(format: "%.1f km", meters / 1000.0)
+    }
+
+    /// Formats a running pace as `m:ss /km`.
+    static func paceString(secondsPerKm: Double) -> String {
+        guard secondsPerKm.isFinite, secondsPerKm > 0 else { return "--:-- /km" }
+        let clamped = min(secondsPerKm, 5999)
+        let total = Int(clamped.rounded())
+        let mins = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d /km", mins, secs)
+    }
+
+    /// Formats cumulative elevation gain as `+N m`.
+    static func elevationString(meters: Double) -> String {
+        guard meters.isFinite else { return "+0 m" }
+        return "+\(Int(max(0, meters).rounded())) m"
     }
 }

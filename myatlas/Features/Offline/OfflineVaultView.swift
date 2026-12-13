@@ -9,6 +9,7 @@ struct ExportSharePayload: Identifiable {
 
 struct OfflineVaultView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
+    @EnvironmentObject private var networkMonitor: NetworkMonitor
     @Binding var selectedTab: AtlasTab
     @Binding var focusedRegion: RegionFocusRequest?
     @State private var isShowingCatalogSheet = false
@@ -22,6 +23,16 @@ struct OfflineVaultView: View {
     var body: some View {
         NavigationStack {
             List {
+                if networkMonitor.isOffline {
+                    Section {
+                        Label(
+                            "Offline mode active — downloaded maps work on the Atlas tab",
+                            systemImage: "wifi.slash"
+                        )
+                        .font(.rowSubtitle)
+                        .foregroundStyle(Color.atlasInk)
+                    }
+                }
                 regionsSection
                 catalogSection
                 storageSection
@@ -143,6 +154,38 @@ struct OfflineVaultView: View {
                         } label: {
                             Label("Remove", systemImage: "trash")
                         }
+                        if region.downloadState.isDownloaded {
+                            Button {
+                                atlas.download(region: region, forceRefresh: true)
+                            } label: {
+                                Label("Refresh offline pack", systemImage: "arrow.clockwise")
+                            }
+                            .tint(Color.atlasMoss)
+                            .disabled(networkMonitor.isOffline)
+                        }
+                    }
+                    .contextMenu {
+                        if let bounds = region.bounds {
+                            Button {
+                                focusedRegion = RegionFocusRequest(bounds: bounds)
+                                selectedTab = .atlas
+                            } label: {
+                                Label("Show on map", systemImage: "map")
+                            }
+                        }
+                        if region.downloadState.isDownloaded {
+                            Button {
+                                atlas.download(region: region, forceRefresh: true)
+                            } label: {
+                                Label("Refresh offline pack", systemImage: "arrow.clockwise")
+                            }
+                            .disabled(networkMonitor.isOffline)
+                        }
+                        Button(role: .destructive) {
+                            regionToRemove = region
+                        } label: {
+                            Label("Remove offline map", systemImage: "trash")
+                        }
                     }
                 }
             }
@@ -184,6 +227,7 @@ struct OfflineVaultView: View {
                             atlas.download(region: region)
                         }
                         .buttonStyle(.quiet)
+                        .disabled(networkMonitor.isOffline)
                         .accessibilityLabel("Download \(region.name)")
                     }
                 }
@@ -197,14 +241,19 @@ struct OfflineVaultView: View {
 
     private var storageSection: some View {
         let stats = atlas.summaryStats
+        let totalTiles: UInt64 = atlas.regions.compactMap { atlas.downloadedTiles(for: $0) }.reduce(0, +)
+        let offlineMapsValue = totalTiles > 0
+            ? "\(atlas.actualMapPackBytes.formatted(.byteCount(style: .file))) · \(totalTiles.formatted()) tiles"
+            : atlas.actualMapPackBytes.formatted(.byteCount(style: .file))
+        let totalOnDeviceBytes = atlas.mediaStorage.totalBytes + atlas.actualMapPackBytes
         return Section {
             storageRow("Saved places", "\(stats.totalPlaces)")
             storageRow("Journal entries", "\(stats.journalEntryCount)")
             storageRow("Photos (\(stats.photoCount))", atlas.mediaStorage.photoBytes.formatted(.byteCount(style: .file)))
             storageRow("Thumbnails", atlas.mediaStorage.thumbnailBytes.formatted(.byteCount(style: .file)))
             storageRow("Voice notes (\(stats.voiceNoteCount))", atlas.mediaStorage.voiceBytes.formatted(.byteCount(style: .file)))
-            storageRow("Offline maps", atlas.actualMapPackBytes.formatted(.byteCount(style: .file)))
-            storageRow("Estimated map size", stats.downloadedMapBytes.formatted(.byteCount(style: .file)))
+            storageRow("Offline maps", offlineMapsValue)
+            storageRow("Total on device", totalOnDeviceBytes.formatted(.byteCount(style: .file)))
         } header: {
             Text("Storage on this device")
         } footer: {
@@ -274,7 +323,7 @@ struct OfflineVaultView: View {
         Section("Privacy") {
             Group {
                 Label("No accounts, no cloud sync, no analytics", systemImage: "lock.shield")
-                Label("Walks record only while the app is open, and only when you start one", systemImage: "location.slash")
+                Label("Walks record only when you start one and continue in the background with the iOS location indicator until you stop", systemImage: "location")
                 Label("Stored on this device, left out of cloud backups", systemImage: "internaldrive")
             }
             .foregroundStyle(Color.atlasInk)
@@ -318,12 +367,17 @@ struct OfflineVaultView: View {
         let snapshot = atlas.makeExportSnapshot()
         Task {
             defer { isExporting = false }
-            let markdown = await Task.detached(priority: .userInitiated) {
-                AtlasExporter.exportMarkdown(snapshot: snapshot)
-            }.value
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("myatlas-journal.md")
-            try? Data(markdown.utf8).write(to: url, options: .atomic)
-            sharePayload = ExportSharePayload(url: url)
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    let markdown = AtlasExporter.exportMarkdown(snapshot: snapshot)
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("myatlas-journal.md")
+                    try Data(markdown.utf8).write(to: url, options: .atomic)
+                    return url
+                }.value
+                sharePayload = ExportSharePayload(url: url)
+            } catch {
+                importStatusMessage = "Export failed: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -333,12 +387,17 @@ struct OfflineVaultView: View {
         let places = atlas.recentPlaces
         Task {
             defer { isExporting = false }
-            let gpx = await Task.detached(priority: .userInitiated) {
-                AtlasExporter.exportGPX(routes: routes, places: places)
-            }.value
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("myatlas-tracks.gpx")
-            try? Data(gpx.utf8).write(to: url, options: .atomic)
-            sharePayload = ExportSharePayload(url: url)
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    let gpx = AtlasExporter.exportGPX(routes: routes, places: places)
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("myatlas-tracks.gpx")
+                    try Data(gpx.utf8).write(to: url, options: .atomic)
+                    return url
+                }.value
+                sharePayload = ExportSharePayload(url: url)
+            } catch {
+                importStatusMessage = "Export failed: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -381,12 +440,24 @@ struct OfflineVaultView: View {
         case .available:
             return "Not downloaded · about \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
         case .downloading(let progress):
+            if let detail = atlas.activeDownloadProgress[region.id] {
+                return "Downloading · \(Int(detail.fraction * 100))% · \(detail.completedTiles.formatted()) tiles · \(detail.completedBytes.formatted(.byteCount(style: .file)))"
+            }
             return "Downloading · \(Int(progress * 100))%"
         case .downloaded:
-            if let actualBytes = atlas.downloadedBytes(for: region) {
-                return "Ready offline · \(actualBytes.formatted(.byteCount(style: .file))) on disk"
+            var parts: [String] = ["Ready offline"]
+            if let bytes = atlas.downloadedBytes(for: region) {
+                parts.append(bytes.formatted(.byteCount(style: .file)))
+            } else {
+                parts.append("about \(region.mapPackageSize.formatted(.byteCount(style: .file)))")
             }
-            return "Ready offline · about \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
+            if let tiles = atlas.downloadedTiles(for: region), tiles > 0 {
+                parts.append("\(tiles.formatted()) tiles")
+            }
+            if atlas.staleRegionSlugs.contains(region.slug) {
+                parts.append("Update available")
+            }
+            return parts.joined(separator: " · ")
         case .failed(let message):
             return "Failed: \(message)"
         }
@@ -400,6 +471,7 @@ struct OfflineVaultView: View {
                 atlas.download(region: region)
             }
             .buttonStyle(.quiet)
+            .disabled(networkMonitor.isOffline)
             .accessibilityLabel("Download \(region.name)")
         case .downloading(let progress):
             HStack(spacing: 8) {
@@ -411,22 +483,33 @@ struct OfflineVaultView: View {
                 .accessibilityLabel("Cancel \(region.name) download")
             }
         case .downloaded:
-            // No destructive role here: the button only asks, and the confirmation carries the red.
-            Button {
-                regionToRemove = region
-            } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(Color.secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
+            HStack(spacing: 4) {
+                if atlas.staleRegionSlugs.contains(region.slug) {
+                    Button("Update") {
+                        atlas.download(region: region, forceRefresh: true)
+                    }
+                    .buttonStyle(.quiet)
+                    .disabled(networkMonitor.isOffline)
+                    .accessibilityLabel("Update \(region.name)")
+                }
+                // No destructive role here: the button only asks, and the confirmation carries the red.
+                Button {
+                    regionToRemove = region
+                } label: {
+                    Image(systemName: "trash")
+                        .foregroundStyle(Color.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove \(region.name)")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove \(region.name)")
         case .failed:
             Button("Retry") {
                 atlas.download(region: region)
             }
             .buttonStyle(.quiet)
+            .disabled(networkMonitor.isOffline)
             .accessibilityLabel("Retry \(region.name) download")
         }
     }

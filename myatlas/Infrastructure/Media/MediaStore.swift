@@ -251,7 +251,7 @@ actor MediaStore {
 
     private static func writeProtected(_ data: Data, to url: URL) throws {
         #if os(iOS)
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try data.write(to: url, options: .atomic)
         #endif
@@ -275,7 +275,7 @@ actor MediaStore {
         return total
     }
 
-    private static func downsampleJPEG(from data: Data, maxPixelSize: Int, quality: CGFloat) -> Data? {
+    nonisolated static func downsampleJPEG(from data: Data, maxPixelSize: Int, quality: CGFloat) -> Data? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
             return nil
