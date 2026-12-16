@@ -1,6 +1,10 @@
+#if os(iOS)
 import CoreLocation
 import Foundation
 import MapKit
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 
 struct PlaceSearchSuggestion: Identifiable, Equatable {
     let id = UUID()
@@ -597,3 +601,4 @@ extension LocationService: CLLocationManagerDelegate {
         }
     }
 }
+#endif

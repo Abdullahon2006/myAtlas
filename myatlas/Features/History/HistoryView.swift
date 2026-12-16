@@ -1,3 +1,7 @@
+#if os(iOS)
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 
 struct HistoryView: View {
@@ -568,3 +572,4 @@ private struct PlaceHistoryRow: View {
         .accessibilityElement(children: .combine)
     }
 }
+#endif

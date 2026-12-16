@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import Foundation
 
@@ -365,3 +366,4 @@ extension VoiceRecorderService: AVAudioPlayerDelegate {
         }
     }
 }
+#endif

@@ -1,3 +1,7 @@
+#if os(iOS)
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -524,3 +528,4 @@ struct ShareActivitySheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
+#endif

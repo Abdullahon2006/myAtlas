@@ -1,5 +1,9 @@
+#if os(iOS)
 import Foundation
 import ImageIO
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import UniformTypeIdentifiers
 
 struct MediaStorageBreakdown: Equatable, Sendable {
@@ -309,3 +313,4 @@ actor MediaStore {
         return output as Data
     }
 }
+#endif

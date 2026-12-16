@@ -1,3 +1,7 @@
+#if os(iOS)
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -416,3 +420,4 @@ enum DistanceFormatting {
         return "+\(Int(max(0, meters).rounded())) m"
     }
 }
+#endif

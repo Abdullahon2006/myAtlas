@@ -1,6 +1,10 @@
+#if os(iOS)
 import CoreLocation
 import Foundation
 import MapLibre
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -1092,3 +1096,4 @@ actor LocalOfflineMapProvider: MapProvider {
         let styleURL: String?
     }
 }
+#endif

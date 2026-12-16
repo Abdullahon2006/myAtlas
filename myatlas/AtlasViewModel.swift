@@ -1,4 +1,8 @@
+#if os(iOS)
 import Foundation
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -789,3 +793,4 @@ final class AtlasViewModel: ObservableObject {
         )
     }
 }
+#endif

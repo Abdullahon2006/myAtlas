@@ -1,3 +1,7 @@
+#if os(iOS)
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -1191,3 +1195,4 @@ private struct JournalEntryEditorSheet: View {
         }
     }
 }
+#endif

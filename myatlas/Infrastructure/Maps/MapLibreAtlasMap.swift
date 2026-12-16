@@ -1,6 +1,10 @@
+#if os(iOS)
 import CoreLocation
 import MapKit
 import MapLibre
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -992,3 +996,4 @@ struct MapLibreMiniMapView: UIViewRepresentable {
         }
     }
 }
+#endif

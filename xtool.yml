@@ -1,0 +1,10 @@
+version: 1
+bundleID: com.myatlas.app
+product: myatlas
+infoPath: myatlas/xtool-info.plist
+resources:
+  - myatlas/Resources/MapStyles/mapstyle-liberty.json
+  - myatlas/Resources/MapStyles/mapstyle-bright.json
+  - myatlas/Resources/MapStyles/mapstyle-positron.json
+  - myatlas/Resources/MapStyles/mapstyle-dark.json
+  - myatlas/Resources/MapStyles/mapstyle-fiord.json

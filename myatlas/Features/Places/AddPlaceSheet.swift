@@ -1,4 +1,8 @@
+#if os(iOS)
 import MapKit
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -743,3 +747,4 @@ struct CameraCaptureView: UIViewControllerRepresentable {
         }
     }
 }
+#endif

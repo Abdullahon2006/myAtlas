@@ -1,4 +1,8 @@
+#if os(iOS)
 import MapKit
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -1691,3 +1695,4 @@ struct RegionDownloadSheet: View {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 import Combine
 import Foundation
 import Network
@@ -35,3 +36,4 @@ final class NetworkMonitor: ObservableObject {
         monitor.cancel()
     }
 }
+#endif
