@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 
 enum MyAtlasTheme {
@@ -7,3 +8,4 @@ enum MyAtlasTheme {
     static let clay = Color.atlasClay
     static let mist = Color.atlasMist
 }
+#endif

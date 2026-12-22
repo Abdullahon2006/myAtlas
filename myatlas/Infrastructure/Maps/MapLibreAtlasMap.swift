@@ -1,6 +1,10 @@
+#if os(iOS)
 import CoreLocation
 import MapKit
 import MapLibre
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -11,10 +15,12 @@ struct MapCameraRequest: Equatable {
     let latitudeDelta: Double
     let longitudeDelta: Double
     let animated: Bool
+    let edgePadding: UIEdgeInsets
 
     init(
         region: MKCoordinateRegion,
-        animated: Bool = true
+        animated: Bool = true,
+        edgePadding: UIEdgeInsets = .zero
     ) {
         self.token = UUID()
         self.centerLatitude = region.center.latitude
@@ -22,6 +28,7 @@ struct MapCameraRequest: Equatable {
         self.latitudeDelta = region.span.latitudeDelta
         self.longitudeDelta = region.span.longitudeDelta
         self.animated = animated
+        self.edgePadding = edgePadding
     }
 
     var mkRegion: MKCoordinateRegion {
@@ -79,8 +86,8 @@ final class AtlasPlaceAnnotation: NSObject, MLNAnnotation {
     @objc dynamic var coordinate: CLLocationCoordinate2D
     var title: String?
     var subtitle: String?
-    let category: PlaceCategory
-    let isFavorite: Bool
+    var category: PlaceCategory
+    var isFavorite: Bool
 
     init(place: Place) {
         self.placeID = place.id
@@ -91,11 +98,40 @@ final class AtlasPlaceAnnotation: NSObject, MLNAnnotation {
         self.isFavorite = place.isFavorite
         super.init()
     }
+
+    @discardableResult
+    func update(from place: Place) -> Bool {
+        var didChange = false
+        if coordinate.latitude != place.latitude || coordinate.longitude != place.longitude {
+            coordinate = CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)
+            didChange = true
+        }
+        if title != place.name {
+            title = place.name
+            didChange = true
+        }
+        if subtitle != place.subtitle {
+            subtitle = place.subtitle
+            didChange = true
+        }
+        if category != place.category {
+            category = place.category
+            didChange = true
+        }
+        if isFavorite != place.isFavorite {
+            isFavorite = place.isFavorite
+            didChange = true
+        }
+        return didChange
+    }
 }
 
 private final class AtlasPlaceAnnotationView: MLNAnnotationView {
+    private let selectionHaloView = UIView()
     private let badgeView = UIView()
     private let iconImageView = UIImageView()
+    private let favoriteBadgeView = UIView()
+    private let favoriteStarImageView = UIImageView()
 
     override init(annotation: MLNAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -110,30 +146,64 @@ private final class AtlasPlaceAnnotationView: MLNAnnotationView {
 
     override var isSelected: Bool {
         didSet {
-            let scale: CGFloat = isSelected ? 1.18 : 1.0
-            UIView.animate(withDuration: 0.18) {
-                self.badgeView.transform = CGAffineTransform(scaleX: scale, y: scale)
-                self.badgeView.layer.borderWidth = self.isSelected ? 2.5 : 2.0
-            }
+            updateSelectionAppearance(animated: true)
         }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        updateSelectionAppearance(animated: false)
     }
 
     func apply(annotation: MLNAnnotation?) {
         self.annotation = annotation
         guard let placeAnnotation = annotation as? AtlasPlaceAnnotation else { return }
-        badgeView.backgroundColor = UIColor(placeAnnotation.category.pinFillColor)
+
+        let fillColor = UIColor(placeAnnotation.category.pinFillColor)
+        badgeView.backgroundColor = fillColor
+        selectionHaloView.backgroundColor = fillColor.withAlphaComponent(0.22)
+        selectionHaloView.layer.borderColor = fillColor.withAlphaComponent(0.55).resolvedColor(with: traitCollection).cgColor
+
         let symbolConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         iconImageView.image = UIImage(systemName: placeAnnotation.category.systemImage, withConfiguration: symbolConfig)
+
+        favoriteBadgeView.isHidden = !placeAnnotation.isFavorite
         accessibilityLabel = placeAnnotation.title
+        updateSelectionAppearance(animated: false)
+    }
+
+    private func updateSelectionAppearance(animated: Bool) {
+        let updates = {
+            let scale: CGFloat = self.isSelected ? 1.18 : 1.0
+            self.badgeView.transform = CGAffineTransform(scaleX: scale, y: scale)
+            self.badgeView.layer.borderWidth = self.isSelected ? 2.5 : 2.0
+            self.selectionHaloView.alpha = self.isSelected ? 1.0 : 0.0
+            self.selectionHaloView.transform = self.isSelected
+                ? .identity
+                : CGAffineTransform(scaleX: 0.78, y: 0.78)
+        }
+
+        if animated {
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: updates)
+        } else {
+            updates()
+        }
     }
 
     private func setupView() {
-        frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+        frame = CGRect(x: 0, y: 0, width: 48, height: 48)
         backgroundColor = .clear
         scalesWithViewingDistance = false
         centerOffset = .zero
 
-        badgeView.frame = CGRect(x: 6, y: 6, width: 32, height: 32)
+        selectionHaloView.frame = CGRect(x: 2, y: 2, width: 44, height: 44)
+        selectionHaloView.layer.cornerRadius = 22
+        selectionHaloView.layer.borderWidth = 2.0
+        selectionHaloView.alpha = 0
+        selectionHaloView.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+        selectionHaloView.isUserInteractionEnabled = false
+
+        badgeView.frame = CGRect(x: 8, y: 8, width: 32, height: 32)
         badgeView.layer.cornerRadius = 16
         badgeView.layer.borderColor = UIColor.white.cgColor
         badgeView.layer.borderWidth = 2.0
@@ -147,7 +217,33 @@ private final class AtlasPlaceAnnotationView: MLNAnnotationView {
         iconImageView.contentMode = .scaleAspectFit
         iconImageView.tintColor = .white
 
+        favoriteBadgeView.frame = CGRect(x: 21, y: -3, width: 14, height: 14)
+        favoriteBadgeView.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.88, green: 0.60, blue: 0.10, alpha: 1.0)
+                : UIColor(red: 0.78, green: 0.48, blue: 0.04, alpha: 1.0)
+        }
+        favoriteBadgeView.layer.cornerRadius = 7
+        favoriteBadgeView.layer.borderColor = UIColor.white.cgColor
+        favoriteBadgeView.layer.borderWidth = 1.5
+        favoriteBadgeView.layer.shadowColor = UIColor.black.cgColor
+        favoriteBadgeView.layer.shadowOpacity = 0.22
+        favoriteBadgeView.layer.shadowRadius = 2
+        favoriteBadgeView.layer.shadowOffset = CGSize(width: 0, height: 1)
+        favoriteBadgeView.isUserInteractionEnabled = false
+        favoriteBadgeView.isHidden = true
+
+        let starConfig = UIImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
+        favoriteStarImageView.frame = CGRect(x: 3, y: 3, width: 8, height: 8)
+        favoriteStarImageView.image = UIImage(systemName: "star.fill", withConfiguration: starConfig)
+        favoriteStarImageView.contentMode = .scaleAspectFit
+        favoriteStarImageView.tintColor = .white
+
+        favoriteBadgeView.addSubview(favoriteStarImageView)
         badgeView.addSubview(iconImageView)
+        badgeView.addSubview(favoriteBadgeView)
+
+        addSubview(selectionHaloView)
         addSubview(badgeView)
     }
 }
@@ -219,9 +315,17 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
     let liveRoutePoints: [Coordinate]
     let focusedRouteID: UUID?
     let isLocationAuthorized: Bool
+    let styleURL: URL
+    let resetCompassToken: UUID
 
     @Binding var selectedPlaceID: UUID?
     @Binding var visibleRegion: MKCoordinateRegion?
+    @Binding var mapHeading: CLLocationDirection
+    @Binding var mapPitch: CGFloat
+
+    var onLongPressCoordinate: ((Coordinate) -> Void)? = nil
+    var onTapEmptyMap: (() -> Void)? = nil
+    var onMapLoadError: ((String?) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -229,32 +333,75 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MLNMapView {
         MapLibreRuntime.configureIfNeeded()
-        let mapView = MLNMapView(frame: .zero, styleURL: MapLibreRuntime.openFreeMapLibertyStyleURL)
+        let mapView = MLNMapView(frame: .zero, styleURL: styleURL)
         mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mapView.backgroundColor = UIColor(Color.atlasCanvas)
         mapView.delegate = context.coordinator
         mapView.showsUserLocation = isLocationAuthorized
-        mapView.compassViewPosition = .topRight
-        mapView.compassViewMargins = CGPoint(x: 16, y: 124)
+        mapView.compassView.compassVisibility = .hidden
         mapView.logoViewPosition = .bottomLeft
-        mapView.logoViewMargins = CGPoint(x: 16, y: 74)
+        mapView.logoViewMargins = CGPoint(x: 14, y: 70)
         mapView.attributionButtonPosition = .bottomRight
-        mapView.attributionButtonMargins = CGPoint(x: 16, y: 74)
+        mapView.attributionButtonMargins = CGPoint(x: 14, y: 70)
+        mapView.attributionButton.tintColor = UIColor.secondaryLabel
+
+        let longPress = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleLongPress(_:))
+        )
+        longPress.minimumPressDuration = 0.45
+        mapView.addGestureRecognizer(longPress)
+
+        let emptyTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleEmptyTap(_:))
+        )
+        emptyTap.cancelsTouchesInView = false
+        emptyTap.delegate = context.coordinator
+        for recognizer in mapView.gestureRecognizers ?? [] {
+            if let existingTap = recognizer as? UITapGestureRecognizer,
+               existingTap.numberOfTapsRequired == 2 {
+                emptyTap.require(toFail: existingTap)
+            }
+        }
+        mapView.addGestureRecognizer(emptyTap)
+
+        context.coordinator.mapView = mapView
+        context.coordinator.emptyTapGestureRecognizer = emptyTap
+        context.coordinator.currentStyleURL = styleURL
+        context.coordinator.lastCameraToken = cameraRequest.token
+        context.coordinator.lastResetCompassToken = resetCompassToken
 
         mapView.setVisibleCoordinateBounds(
             cameraRequest.coordinateBounds,
-            edgePadding: .zero,
-            animated: false
+            edgePadding: cameraRequest.edgePadding,
+            animated: false,
+            completionHandler: nil
         )
-        context.coordinator.lastCameraToken = cameraRequest.token
         return mapView
     }
 
     func updateUIView(_ uiView: MLNMapView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.mapView = uiView
 
         if uiView.showsUserLocation != isLocationAuthorized {
             uiView.showsUserLocation = isLocationAuthorized
+        }
+
+        if context.coordinator.currentStyleURL != styleURL {
+            context.coordinator.currentStyleURL = styleURL
+            context.coordinator.isAwaitingStyleLoad = true
+            context.coordinator.invalidateOverlaySignatures()
+            uiView.styleURL = styleURL
+        }
+
+        if context.coordinator.lastResetCompassToken != resetCompassToken {
+            context.coordinator.lastResetCompassToken = resetCompassToken
+            let cam = uiView.camera
+            cam.heading = 0
+            cam.pitch = 0
+            uiView.setCamera(cam, withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.3, animationTimingFunction: nil)
         }
 
         if context.coordinator.lastCameraToken != cameraRequest.token {
@@ -262,14 +409,15 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             context.coordinator.isProgrammaticMove = true
             uiView.setVisibleCoordinateBounds(
                 cameraRequest.coordinateBounds,
-                edgePadding: .zero,
-                animated: cameraRequest.animated
+                edgePadding: cameraRequest.edgePadding,
+                animated: cameraRequest.animated,
+                completionHandler: nil
             )
         }
 
         context.coordinator.syncAnnotations(on: uiView, places: places, selectedPlaceID: selectedPlaceID)
 
-        if let style = uiView.style {
+        if !context.coordinator.isAwaitingStyleLoad, let style = uiView.style {
             context.coordinator.syncOverlays(
                 in: style,
                 downloadedRegions: downloadedRegions,
@@ -280,12 +428,35 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, MLNMapViewDelegate {
+    final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+        private struct RegionOverlaySignature: Equatable {
+            let id: UUID
+            let bounds: RegionBounds?
+        }
+
+        private struct RouteOverlaySignature: Equatable {
+            let id: UUID
+            let points: [Coordinate]
+        }
+
         var parent: MapLibreAtlasMapView
+        weak var mapView: MLNMapView?
+        weak var emptyTapGestureRecognizer: UITapGestureRecognizer?
+        var currentStyleURL: URL?
+        var isAwaitingStyleLoad = false
         var lastCameraToken: UUID?
+        var lastResetCompassToken: UUID?
         var isProgrammaticMove = false
+
         private var isUpdatingSelection = false
-        private var lastRenderedPlaceSignature: [Place] = []
+        private var lastReportedHeading: CLLocationDirection = 0
+        private var lastReportedPitch: CGFloat = 0
+
+        private var lastRegionsSignature: [RegionOverlaySignature]?
+        private var lastSavedRoutesSignature: [RouteOverlaySignature]?
+        private var lastFocusedRouteSignature: RouteOverlaySignature?
+        private var hasSyncedFocusedRoute = false
+        private var lastLiveRoutePoints: [Coordinate]?
 
         private let regionsSourceID = "atlas-regions-source"
         private let regionsFillLayerID = "atlas-regions-fill"
@@ -297,6 +468,12 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         private let focusedRouteSourceID = "atlas-focused-route-source"
         private let focusedRouteLayerID = "atlas-focused-route-layer"
 
+        private let focusedRouteStartSourceID = "atlas-focused-route-start-source"
+        private let focusedRouteStartLayerID = "atlas-focused-route-start-layer"
+
+        private let focusedRouteEndSourceID = "atlas-focused-route-end-source"
+        private let focusedRouteEndLayerID = "atlas-focused-route-end-layer"
+
         private let liveRouteSourceID = "atlas-live-route-source"
         private let liveRouteLayerID = "atlas-live-route-layer"
 
@@ -304,7 +481,76 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             self.parent = parent
         }
 
+        func invalidateOverlaySignatures() {
+            lastRegionsSignature = nil
+            lastSavedRoutesSignature = nil
+            lastFocusedRouteSignature = nil
+            hasSyncedFocusedRoute = false
+            lastLiveRoutePoints = nil
+        }
+
+        // MARK: - Gestures
+
+        @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began,
+                  let mapView,
+                  let onLongPress = parent.onLongPressCoordinate else { return }
+            let point = recognizer.location(in: mapView)
+            let coord2D = mapView.convert(point, toCoordinateFrom: mapView)
+            let coordinate = Coordinate(latitude: coord2D.latitude, longitude: coord2D.longitude)
+            let feedback = UIImpactFeedbackGenerator(style: .medium)
+            feedback.impactOccurred()
+            Task { @MainActor in
+                onLongPress(coordinate)
+            }
+        }
+
+        @objc func handleEmptyTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended,
+                  let mapView,
+                  let onTapEmpty = parent.onTapEmptyMap else { return }
+            let point = recognizer.location(in: mapView)
+            if let hitView = mapView.hitTest(point, with: nil),
+               isAnnotationOrControlView(hitView, stoppingAt: mapView) {
+                return
+            }
+            Task { @MainActor in
+                onTapEmpty()
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === emptyTapGestureRecognizer, let mapView else { return true }
+            if let touchedView = touch.view,
+               isAnnotationOrControlView(touchedView, stoppingAt: mapView) {
+                return false
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            gestureRecognizer === emptyTapGestureRecognizer
+        }
+
+        private func isAnnotationOrControlView(_ view: UIView, stoppingAt root: UIView) -> Bool {
+            var cursor: UIView? = view
+            while let current = cursor, current !== root {
+                if current is MLNAnnotationView || current is UIControl {
+                    return true
+                }
+                cursor = current.superview
+            }
+            return false
+        }
+
+        // MARK: - MLNMapViewDelegate
+
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            isAwaitingStyleLoad = false
+            invalidateOverlaySignatures()
             setupOverlayLayersIfNeeded(in: style)
             syncOverlays(
                 in: style,
@@ -315,8 +561,27 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             )
         }
 
+        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) {
+            Task { @MainActor in
+                self.parent.onMapLoadError?(nil)
+            }
+        }
+
+        func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+            let message = error.localizedDescription
+            Task { @MainActor in
+                self.parent.onMapLoadError?(message)
+            }
+        }
+
+        func mapViewRegionIsChanging(_ mapView: MLNMapView) {
+            reportCameraOrientationIfNeeded(from: mapView)
+        }
+
         func mapView(_ mapView: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) {
             isProgrammaticMove = false
+            reportCameraOrientationIfNeeded(from: mapView)
+
             let bounds = mapView.visibleCoordinateBounds
             let latDelta = max(0.002, abs(bounds.ne.latitude - bounds.sw.latitude))
             let lonDelta = max(0.002, abs(bounds.ne.longitude - bounds.sw.longitude))
@@ -330,6 +595,34 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             )
             Task { @MainActor in
                 self.parent.visibleRegion = region
+            }
+        }
+
+        private func reportCameraOrientationIfNeeded(from mapView: MLNMapView) {
+            let heading = mapView.camera.heading
+            let pitch = mapView.camera.pitch
+
+            let shouldUpdateHeading = abs(heading - lastReportedHeading) > 0.5
+                || (heading == 0 && lastReportedHeading != 0)
+            let shouldUpdatePitch = abs(pitch - lastReportedPitch) > 0.5
+                || (pitch == 0 && lastReportedPitch != 0)
+
+            guard shouldUpdateHeading || shouldUpdatePitch else { return }
+
+            if shouldUpdateHeading {
+                lastReportedHeading = heading
+            }
+            if shouldUpdatePitch {
+                lastReportedPitch = pitch
+            }
+
+            Task { @MainActor in
+                if shouldUpdateHeading {
+                    self.parent.mapHeading = heading
+                }
+                if shouldUpdatePitch {
+                    self.parent.mapPitch = pitch
+                }
             }
         }
 
@@ -364,24 +657,41 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
             }
         }
 
+        // MARK: - Diff-Based Annotations
+
         func syncAnnotations(on mapView: MLNMapView, places: [Place], selectedPlaceID: UUID?) {
-            // Rebuilding annotations deselects the old ones. Keep those callbacks from clearing the
-            // SwiftUI selection, so editing or favoriting the selected place keeps its card open.
+            // Updating or removing annotations can fire selection callbacks. Guard so SwiftUI's
+            // selection stays intact when editing or favoriting the selected place.
             isUpdatingSelection = true
             defer { isUpdatingSelection = false }
 
-            if lastRenderedPlaceSignature != places {
-                lastRenderedPlaceSignature = places
-                if let existing = mapView.annotations {
-                    let placeAnnotations = existing.compactMap { $0 as? AtlasPlaceAnnotation }
-                    if !placeAnnotations.isEmpty {
-                        mapView.removeAnnotations(placeAnnotations)
+            let existingPlaceAnnotations = (mapView.annotations ?? []).compactMap { $0 as? AtlasPlaceAnnotation }
+            var existingByID: [UUID: AtlasPlaceAnnotation] = [:]
+            existingByID.reserveCapacity(existingPlaceAnnotations.count)
+            for annotation in existingPlaceAnnotations {
+                existingByID[annotation.placeID] = annotation
+            }
+
+            let incomingByID = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+
+            let toRemove = existingPlaceAnnotations.filter { incomingByID[$0.placeID] == nil }
+            if !toRemove.isEmpty {
+                mapView.removeAnnotations(toRemove)
+            }
+
+            var toAdd: [AtlasPlaceAnnotation] = []
+            for place in places {
+                if let existing = existingByID[place.id] {
+                    if existing.update(from: place),
+                       let view = mapView.view(for: existing) as? AtlasPlaceAnnotationView {
+                        view.apply(annotation: existing)
                     }
+                } else {
+                    toAdd.append(AtlasPlaceAnnotation(place: place))
                 }
-                let added = places.map(AtlasPlaceAnnotation.init)
-                if !added.isEmpty {
-                    mapView.addAnnotations(added)
-                }
+            }
+            if !toAdd.isEmpty {
+                mapView.addAnnotations(toAdd)
             }
 
             let currentAnnotations = (mapView.annotations ?? []).compactMap { $0 as? AtlasPlaceAnnotation }
@@ -398,6 +708,8 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
                 }
             }
         }
+
+        // MARK: - Diff-Based Overlays
 
         private func setupOverlayLayersIfNeeded(in style: MLNStyle) {
             if style.source(withIdentifier: regionsSourceID) == nil {
@@ -438,6 +750,30 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
                 style.addLayer(layer)
             }
 
+            if style.source(withIdentifier: focusedRouteStartSourceID) == nil {
+                let source = MLNShapeSource(identifier: focusedRouteStartSourceID, shape: nil, options: nil)
+                style.addSource(source)
+
+                let layer = MLNCircleStyleLayer(identifier: focusedRouteStartLayerID, source: source)
+                layer.circleColor = NSExpression(forConstantValue: UIColor(Color.atlasMossButton))
+                layer.circleRadius = NSExpression(forConstantValue: 7.0)
+                layer.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+                layer.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
+                style.addLayer(layer)
+            }
+
+            if style.source(withIdentifier: focusedRouteEndSourceID) == nil {
+                let source = MLNShapeSource(identifier: focusedRouteEndSourceID, shape: nil, options: nil)
+                style.addSource(source)
+
+                let layer = MLNCircleStyleLayer(identifier: focusedRouteEndLayerID, source: source)
+                layer.circleColor = NSExpression(forConstantValue: UIColor(Color.atlasPrimaryButton))
+                layer.circleRadius = NSExpression(forConstantValue: 7.0)
+                layer.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+                layer.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
+                style.addLayer(layer)
+            }
+
             if style.source(withIdentifier: liveRouteSourceID) == nil {
                 let source = MLNShapeSource(identifier: liveRouteSourceID, shape: nil, options: nil)
                 style.addSource(source)
@@ -460,7 +796,10 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
         ) {
             setupOverlayLayersIfNeeded(in: style)
 
-            if let regionsSource = style.source(withIdentifier: regionsSourceID) as? MLNShapeSource {
+            let regionsSig = downloadedRegions.map { RegionOverlaySignature(id: $0.id, bounds: $0.bounds) }
+            if lastRegionsSignature != regionsSig,
+               let regionsSource = style.source(withIdentifier: regionsSourceID) as? MLNShapeSource {
+                lastRegionsSignature = regionsSig
                 let regionFeatures: [MLNShape] = downloadedRegions.compactMap { region -> MLNPolygonFeature? in
                     guard let bounds = region.bounds else { return nil }
                     let halfLat = abs(bounds.latitudeDelta) / 2.0
@@ -481,8 +820,11 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
                 regionsSource.shape = regionFeatures.isEmpty ? nil : MLNShapeCollectionFeature(shapes: regionFeatures)
             }
 
-            if let savedSource = style.source(withIdentifier: savedRoutesSourceID) as? MLNShapeSource {
-                let regularRoutes = routes.filter { $0.id != focusedRouteID }
+            let regularRoutes = routes.filter { $0.id != focusedRouteID }
+            let savedRoutesSig = regularRoutes.map { RouteOverlaySignature(id: $0.id, points: $0.points) }
+            if lastSavedRoutesSignature != savedRoutesSig,
+               let savedSource = style.source(withIdentifier: savedRoutesSourceID) as? MLNShapeSource {
+                lastSavedRoutesSignature = savedRoutesSig
                 let features: [MLNShape] = regularRoutes.compactMap { route in
                     var coords = route.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
                     guard coords.count > 1 else { return nil }
@@ -491,18 +833,47 @@ struct MapLibreAtlasMapView: UIViewRepresentable {
                 savedSource.shape = features.isEmpty ? nil : MLNShapeCollectionFeature(shapes: features)
             }
 
-            if let focusedSource = style.source(withIdentifier: focusedRouteSourceID) as? MLNShapeSource {
-                if let focusedRouteID,
-                   let focused = routes.first(where: { $0.id == focusedRouteID }),
-                   focused.points.count > 1 {
-                    var coords = focused.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-                    focusedSource.shape = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
+            let focusedRoute = focusedRouteID.flatMap { targetID in
+                routes.first(where: { $0.id == targetID })
+            }
+            let focusedSig = focusedRoute.map { RouteOverlaySignature(id: $0.id, points: $0.points) }
+            if !hasSyncedFocusedRoute || lastFocusedRouteSignature != focusedSig {
+                hasSyncedFocusedRoute = true
+                lastFocusedRouteSignature = focusedSig
+
+                let focusedSource = style.source(withIdentifier: focusedRouteSourceID) as? MLNShapeSource
+                let startSource = style.source(withIdentifier: focusedRouteStartSourceID) as? MLNShapeSource
+                let endSource = style.source(withIdentifier: focusedRouteEndSourceID) as? MLNShapeSource
+
+                if let focusedRoute, focusedRoute.points.count >= 2 {
+                    var coords = focusedRoute.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                    focusedSource?.shape = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
+
+                    if let startCoord = coords.first {
+                        let startFeature = MLNPointFeature()
+                        startFeature.coordinate = startCoord
+                        startSource?.shape = startFeature
+                    } else {
+                        startSource?.shape = nil
+                    }
+
+                    if let endCoord = coords.last {
+                        let endFeature = MLNPointFeature()
+                        endFeature.coordinate = endCoord
+                        endSource?.shape = endFeature
+                    } else {
+                        endSource?.shape = nil
+                    }
                 } else {
-                    focusedSource.shape = nil
+                    focusedSource?.shape = nil
+                    startSource?.shape = nil
+                    endSource?.shape = nil
                 }
             }
 
-            if let liveSource = style.source(withIdentifier: liveRouteSourceID) as? MLNShapeSource {
+            if lastLiveRoutePoints != liveRoutePoints,
+               let liveSource = style.source(withIdentifier: liveRouteSourceID) as? MLNShapeSource {
+                lastLiveRoutePoints = liveRoutePoints
                 if liveRoutePoints.count > 1 {
                     var coords = liveRoutePoints.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
                     liveSource.shape = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
@@ -518,6 +889,8 @@ struct MapLibreMiniMapView: UIViewRepresentable {
     let coordinate: Coordinate
     let category: PlaceCategory
     var zoomLevel: Double = 13.5
+    var styleURL: URL = MapLibreRuntime.openFreeMapLibertyStyleURL
+    var isInteractive: Bool = true
     var onTapCoordinate: ((Coordinate) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -526,12 +899,18 @@ struct MapLibreMiniMapView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MLNMapView {
         MapLibreRuntime.configureIfNeeded()
-        let mapView = MLNMapView(frame: .zero, styleURL: MapLibreRuntime.openFreeMapLibertyStyleURL)
+        let mapView = MLNMapView(frame: .zero, styleURL: styleURL)
         mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mapView.backgroundColor = UIColor(Color.atlasCanvas)
         mapView.delegate = context.coordinator
+        mapView.compassView.compassVisibility = .hidden
+        mapView.isRotateEnabled = false
+        mapView.isPitchEnabled = false
+        mapView.isScrollEnabled = isInteractive
+        mapView.isZoomEnabled = isInteractive
         mapView.attributionButtonMargins = CGPoint(x: 6, y: 6)
         mapView.logoViewMargins = CGPoint(x: 6, y: 6)
+        mapView.attributionButton.tintColor = UIColor.secondaryLabel
 
         let center = CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude)
         mapView.setCenter(center, zoomLevel: zoomLevel, animated: false)
@@ -542,12 +921,26 @@ struct MapLibreMiniMapView: UIViewRepresentable {
             context.coordinator.mapView = mapView
         }
 
+        context.coordinator.currentStyleURL = styleURL
         context.coordinator.syncPin(on: mapView, coordinate: center, category: category)
         return mapView
     }
 
     func updateUIView(_ uiView: MLNMapView, context: Context) {
         context.coordinator.parent = self
+
+        if context.coordinator.currentStyleURL != styleURL {
+            context.coordinator.currentStyleURL = styleURL
+            uiView.styleURL = styleURL
+        }
+
+        if uiView.isScrollEnabled != isInteractive {
+            uiView.isScrollEnabled = isInteractive
+        }
+        if uiView.isZoomEnabled != isInteractive {
+            uiView.isZoomEnabled = isInteractive
+        }
+
         let target = CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude)
         if context.coordinator.lastCenteredCoordinate?.latitude != target.latitude
             || context.coordinator.lastCenteredCoordinate?.longitude != target.longitude {
@@ -559,6 +952,7 @@ struct MapLibreMiniMapView: UIViewRepresentable {
     final class Coordinator: NSObject, MLNMapViewDelegate {
         var parent: MapLibreMiniMapView
         weak var mapView: MLNMapView?
+        var currentStyleURL: URL?
         var lastCenteredCoordinate: CLLocationCoordinate2D?
         private var lastCategory: PlaceCategory?
 
@@ -602,3 +996,4 @@ struct MapLibreMiniMapView: UIViewRepresentable {
         }
     }
 }
+#endif

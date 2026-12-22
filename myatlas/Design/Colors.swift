@@ -1,3 +1,7 @@
+#if os(iOS)
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
 import UIKit
 
@@ -131,3 +135,4 @@ extension PlaceCategory {
         }
     }
 }
+#endif

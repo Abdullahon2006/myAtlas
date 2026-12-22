@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 
 /// Role-based Dynamic Type scale.
@@ -58,3 +59,4 @@ extension Font {
     /// Compact symbol next to small text.
     static let symbolCompact = Font.footnote.weight(.medium)
 }
+#endif

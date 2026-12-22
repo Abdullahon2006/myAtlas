@@ -238,4 +238,186 @@ final class AtlasStoreTests: XCTestCase {
         XCTAssertEqual(AtlasExporter.sanitizedExportFilename("Graça"), "graca")
         XCTAssertEqual(AtlasExporter.sanitizedExportFilename("!!!", fallback: "walk-route"), "walk-route")
     }
+
+    func testRouteActiveDurationOverridesWallClockAndFallsBackWhenNil() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let end = Date(timeIntervalSince1970: 4_600) // 3600s wall clock
+        let points = [
+            Coordinate(latitude: 41.0226, longitude: 28.9772),
+            Coordinate(latitude: 41.0256, longitude: 28.9741)
+        ]
+
+        let pausedRoute = TravelRoute(
+            title: "Paused Walk",
+            startedAt: start,
+            endedAt: end,
+            points: points,
+            activeDurationSeconds: 1_800
+        )
+        XCTAssertEqual(pausedRoute.duration, 1_800, accuracy: 0.001)
+
+        let wallClockRoute = TravelRoute(
+            title: "Legacy Walk",
+            startedAt: start,
+            endedAt: end,
+            points: points,
+            activeDurationSeconds: nil
+        )
+        XCTAssertEqual(wallClockRoute.duration, 3_600, accuracy: 0.001)
+
+        let openRoute = TravelRoute(
+            title: "Open Walk",
+            startedAt: start,
+            endedAt: nil,
+            points: points
+        )
+        XCTAssertEqual(openRoute.duration, 0, accuracy: 0.001)
+    }
+
+    func testRouteElevationGainSumsSignificantClimbsAndIgnoresNoiseAndNil() {
+        let points = [
+            Coordinate(latitude: 41.0, longitude: 29.0, altitude: 10.0),
+            Coordinate(latitude: 41.001, longitude: 29.0, altitude: 11.5), // +1.5m noise (< 2.0)
+            Coordinate(latitude: 41.002, longitude: 29.0, altitude: 11.0), // -0.5m descent
+            Coordinate(latitude: 41.003, longitude: 29.0, altitude: nil),  // nil skipped
+            Coordinate(latitude: 41.004, longitude: 29.0, altitude: 16.0), // +5.0m from 11.0
+            Coordinate(latitude: 41.005, longitude: 29.0, altitude: 14.0), // -2.0m descent
+            Coordinate(latitude: 41.006, longitude: 29.0, altitude: 20.5), // +6.5m from 14.0
+            Coordinate(latitude: 41.007, longitude: 29.0, altitude: .nan), // non-finite skipped
+            Coordinate(latitude: 41.008, longitude: 29.0, altitude: 23.0)  // +2.5m from 20.5
+        ]
+        let route = TravelRoute(
+            title: "Hill Climb",
+            startedAt: Date(timeIntervalSince1970: 1_000),
+            endedAt: Date(timeIntervalSince1970: 2_200),
+            points: points
+        )
+        XCTAssertEqual(route.elevationGainMeters, 14.0, accuracy: 0.001)
+
+        let snapshot = AtlasSnapshot(regions: [], places: [], entries: [], attachments: [], routes: [route])
+        let markdown = AtlasExporter.exportMarkdown(snapshot: snapshot)
+        XCTAssertTrue(markdown.contains(" · +14 m elev"))
+
+        let flatRoute = TravelRoute(
+            title: "Flat Walk",
+            startedAt: Date(timeIntervalSince1970: 1_000),
+            endedAt: Date(timeIntervalSince1970: 1_600),
+            points: [
+                Coordinate(latitude: 41.0, longitude: 29.0, altitude: 10.0),
+                Coordinate(latitude: 41.001, longitude: 29.0, altitude: 13.0)
+            ]
+        )
+        let flatMarkdown = AtlasExporter.exportMarkdown(
+            snapshot: AtlasSnapshot(regions: [], places: [], entries: [], attachments: [], routes: [flatRoute])
+        )
+        XCTAssertFalse(flatMarkdown.contains("m elev"))
+    }
+
+    func testRouteAveragePaceComputesAccuratelyAndReturnsNilForShortRoutes() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let end = Date(timeIntervalSince1970: 1_600)
+        let points = [
+            Coordinate(latitude: 41.0, longitude: 29.0),
+            Coordinate(latitude: 41.018, longitude: 29.0)
+        ]
+
+        let validRoute = TravelRoute(
+            title: "Steady Walk",
+            startedAt: start,
+            endedAt: end,
+            points: points,
+            totalDistanceMeters: 2_000,
+            activeDurationSeconds: 600
+        )
+        XCTAssertEqual(validRoute.averagePaceSecondsPerKm ?? -1, 300.0, accuracy: 0.001)
+
+        let shortDistanceRoute = TravelRoute(
+            title: "Too Short Distance",
+            startedAt: start,
+            endedAt: end,
+            points: points,
+            totalDistanceMeters: 49,
+            activeDurationSeconds: 120
+        )
+        XCTAssertNil(shortDistanceRoute.averagePaceSecondsPerKm)
+
+        let shortDurationRoute = TravelRoute(
+            title: "Too Short Duration",
+            startedAt: start,
+            endedAt: Date(timeIntervalSince1970: 1_009),
+            points: points,
+            totalDistanceMeters: 500,
+            activeDurationSeconds: 9
+        )
+        XCTAssertNil(shortDurationRoute.averagePaceSecondsPerKm)
+    }
+
+    func testLegacyRouteAndRegionJSONDecodeCleanlyWithoutNewFields() throws {
+        let legacyJSON = """
+        {
+          "schemaVersion": 2,
+          "savedAt": "2026-01-01T12:00:00Z",
+          "regions": [
+            {
+              "id": "11111111-1111-4111-8111-111111111101",
+              "slug": "pt-lisbon",
+              "name": "Lisbon",
+              "countryCode": "PT",
+              "mapPackageSize": 17000000,
+              "downloadState": { "downloaded": {} }
+            }
+          ],
+          "places": [],
+          "entries": [],
+          "attachments": [],
+          "routes": [
+            {
+              "id": "33333333-3333-4333-8333-333333333301",
+              "title": "Legacy Alfama Walk",
+              "startedAt": "2026-01-01T10:00:00Z",
+              "endedAt": "2026-01-01T10:30:00Z",
+              "points": [
+                { "latitude": 38.7192, "longitude": -9.1326 },
+                { "latitude": 38.7118, "longitude": -9.1308 }
+              ],
+              "totalDistanceMeters": 850.0,
+              "note": "Old format"
+            }
+          ]
+        }
+        """
+
+        let snapshot = try AtlasExporter.decodeSnapshot(from: Data(legacyJSON.utf8))
+        XCTAssertEqual(snapshot.regions.count, 1)
+        XCTAssertNil(snapshot.regions.first?.tileCount)
+        XCTAssertNil(snapshot.regions.first?.downloadedTileVersion)
+
+        XCTAssertEqual(snapshot.routes.count, 1)
+        XCTAssertNil(snapshot.routes.first?.activeDurationSeconds)
+        XCTAssertEqual(snapshot.routes.first?.duration ?? -1, 1_800, accuracy: 0.001)
+    }
+
+    func testActiveWalkDraftCodableRoundTrip() throws {
+        let draft = ActiveWalkDraft(
+            title: "Evening Bosphorus Walk",
+            startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            points: [
+                Coordinate(latitude: 41.0226, longitude: 28.9772, altitude: 12.5, recordedAt: Date(timeIntervalSince1970: 1_700_000_005)),
+                Coordinate(latitude: 41.0256, longitude: 28.9741, altitude: 45.0, recordedAt: Date(timeIntervalSince1970: 1_700_000_300))
+            ],
+            distanceMeters: 428.5,
+            accumulatedActiveSeconds: 295,
+            savedAt: Date(timeIntervalSince1970: 1_700_000_305)
+        )
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(draft)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(ActiveWalkDraft.self, from: data)
+
+        XCTAssertEqual(decoded, draft)
+    }
 }

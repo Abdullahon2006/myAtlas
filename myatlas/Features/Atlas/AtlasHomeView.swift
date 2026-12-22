@@ -1,25 +1,29 @@
+#if os(iOS)
 import MapKit
+#if canImport(MyAtlasCore)
+import MyAtlasCore
+#endif
 import SwiftUI
+import UIKit
 
 struct AtlasHomeView: View {
     @EnvironmentObject private var atlas: AtlasViewModel
     @EnvironmentObject private var locationService: LocationService
+    @EnvironmentObject private var networkMonitor: NetworkMonitor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     @Binding var selectedTab: AtlasTab
     @Binding var focusedRoute: RouteFocusRequest?
     @Binding var focusedRegion: RegionFocusRequest?
     @Binding var focusedPlace: PlaceFocusRequest?
 
-    enum AtlasMapStyleOption: String, CaseIterable, Identifiable {
-        case standard = "Map"
-        case hybrid = "Satellite"
-
-        var id: String { rawValue }
+    @AppStorage("atlas.mapStyle") private var selectedMapStyleRaw = AtlasMapStyle.auto.rawValue
+    private var selectedMapStyle: AtlasMapStyle {
+        AtlasMapStyle(rawValue: selectedMapStyleRaw) ?? .auto
     }
 
-    @State private var mapStyleOption: AtlasMapStyleOption = .standard
     @State private var cameraPosition: MapCameraPosition = .region(
         MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 41.0256, longitude: 28.9741),
@@ -37,6 +41,12 @@ struct AtlasHomeView: View {
     @State private var hasInitializedCamera = false
     @State private var selectedPlaceID: UUID?
     @State private var activeCategoryFilter: PlaceCategory?
+    @State private var mapHeading: CLLocationDirection = 0
+    @State private var mapPitch: CGFloat = 0
+    @State private var resetCompassToken = UUID()
+    @State private var mapLoadError: String?
+    @State private var followUserWhileWalking = true
+    @State private var lastSatelliteCameraDistance: CLLocationDistance = 12_000
     @State private var isShowingRegionSheet = false
     @State private var isShowingPlaceSheet = false
     @State private var isShowingFinishRouteSheet = false
@@ -47,6 +57,8 @@ struct AtlasHomeView: View {
     @State private var routeNoticeMessage: String?
     @State private var placeToEdit: Place?
     @State private var placeToDelete: Place?
+
+    private static let overlayEdgePadding = UIEdgeInsets(top: 140, left: 28, bottom: 136, right: 28)
 
     private var filteredPlaces: [Place] {
         atlas.recentPlaces.filter { place in
@@ -70,6 +82,29 @@ struct AtlasHomeView: View {
         return atlas.places.first { $0.id == selectedPlaceID }
     }
 
+    private var activeFocusedRoute: TravelRoute? {
+        guard let routeID = focusedRoute?.routeID else { return nil }
+        return atlas.routes.first { $0.id == routeID }
+    }
+
+    private var activeOfflineRegion: AtlasRegion? {
+        guard let center = visibleRegion?.center else { return nil }
+        return atlas.containingDownloadedRegion(
+            for: Coordinate(latitude: center.latitude, longitude: center.longitude)
+        )
+    }
+
+    private var isCompassVisible: Bool {
+        abs(mapHeading) > 0.5 || mapPitch > 1.0
+    }
+
+    private var activeDownloadAverageProgress: Double {
+        let fractions = atlas.activeDownloadProgress.values.map(\.fraction)
+        guard !fractions.isEmpty else { return 0.08 }
+        let average = fractions.reduce(0, +) / Double(fractions.count)
+        return max(0.05, min(1.0, average))
+    }
+
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
@@ -84,19 +119,42 @@ struct AtlasHomeView: View {
                         categoryFilterStrip
                     }
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+
+                    if isCompassVisible {
+                        HStack {
+                            Spacer()
+                            AtlasCompassButton(heading: mapHeading, pitch: mapPitch) {
+                                resetCompass()
+                            }
+                        }
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                    }
+
                     Spacer()
 
                     Group {
+                        if selectedMapStyle == .satellite && networkMonitor.isOffline {
+                            satelliteOfflineBanner
+                        } else if mapLoadError != nil
+                            && networkMonitor.isOffline
+                            && atlas.downloadedRegions.isEmpty
+                            && selectedMapStyle.isVectorOfflineCapable {
+                            noOfflineMapBanner
+                        }
+
                         if locationService.isRecordingRoute {
                             routeRecordingHUD
                         } else if let selectedPlace {
                             selectedPlaceCard(selectedPlace)
+                        } else if let route = activeFocusedRoute {
+                            focusedRouteCard(route)
                         }
 
                         bottomDeck
                     }
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: isCompassVisible)
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
@@ -111,7 +169,8 @@ struct AtlasHomeView: View {
                         to: MKCoordinateRegion(
                             center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
                             span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                        )
+                        ),
+                        edgePadding: Self.overlayEdgePadding
                     )
                 }
                 .presentationDetents([.medium, .large])
@@ -168,6 +227,25 @@ struct AtlasHomeView: View {
                     isDeckExpanded = false
                 }
             }
+            .onChange(of: networkMonitor.isConnected) { _, isConnected in
+                if isConnected {
+                    mapLoadError = nil
+                }
+            }
+            .onChange(of: atlas.downloadedRegions.count) { _, count in
+                if count > 0 {
+                    mapLoadError = nil
+                }
+            }
+            .onChange(of: locationService.currentCoordinate) { _, newCoordinate in
+                guard locationService.isRecordingRoute,
+                      !locationService.isRoutePaused,
+                      followUserWhileWalking,
+                      let coord = newCoordinate else {
+                    return
+                }
+                recenterOnWalkingCoordinate(coord)
+            }
             .onChange(of: focusedRoute) { _, request in
                 if let routeID = request?.routeID,
                    let route = atlas.routes.first(where: { $0.id == routeID }) {
@@ -190,7 +268,8 @@ struct AtlasHomeView: View {
                         to: MKCoordinateRegion(
                             center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
                             span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                        )
+                        ),
+                        edgePadding: Self.overlayEdgePadding
                     )
                 }
             }
@@ -202,7 +281,8 @@ struct AtlasHomeView: View {
                         to: MKCoordinateRegion(
                             center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
                             span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                        )
+                        ),
+                        edgePadding: Self.overlayEdgePadding
                     )
                 } else if let routeID = focusedRoute?.routeID,
                    let route = atlas.routes.first(where: { $0.id == routeID }) {
@@ -227,7 +307,7 @@ struct AtlasHomeView: View {
 
     @ViewBuilder
     private var interactiveMap: some View {
-        if mapStyleOption == .standard {
+        if selectedMapStyle.isVectorOfflineCapable {
             MapLibreAtlasMapView(
                 cameraRequest: cameraRequest,
                 places: filteredPlaces,
@@ -236,8 +316,23 @@ struct AtlasHomeView: View {
                 liveRoutePoints: locationService.recordedPoints,
                 focusedRouteID: focusedRoute?.routeID,
                 isLocationAuthorized: locationService.isAuthorized,
+                styleURL: selectedMapStyle.resolvedStyleURL(for: colorScheme),
+                resetCompassToken: resetCompassToken,
                 selectedPlaceID: $selectedPlaceID,
-                visibleRegion: $visibleRegion
+                visibleRegion: $visibleRegion,
+                mapHeading: $mapHeading,
+                mapPitch: $mapPitch,
+                onLongPressCoordinate: { coord in
+                    placeCoordinateForSheet = coord
+                    isShowingPlaceSheet = true
+                },
+                onTapEmptyMap: {
+                    selectedPlaceID = nil
+                    if isDeckExpanded {
+                        isDeckExpanded = false
+                    }
+                },
+                onMapLoadError: { mapLoadError = $0 }
             )
         } else {
             Map(position: $cameraPosition, selection: $selectedPlaceID) {
@@ -245,12 +340,9 @@ struct AtlasHomeView: View {
 
                 ForEach(atlas.downloadedRegions) { region in
                     if let bounds = region.bounds {
-                        MapCircle(
-                            center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
-                            radius: max(6_000, bounds.latitudeDelta * 55_000)
-                        )
-                        .foregroundStyle(Color.atlasMoss.opacity(0.08))
-                        .stroke(Color.atlasMoss.opacity(0.35), lineWidth: 1.5)
+                        MapPolygon(coordinates: Self.polygonCoordinates(for: bounds))
+                            .foregroundStyle(Color.atlasMoss.opacity(0.08))
+                            .stroke(Color.atlasMoss.opacity(0.45), lineWidth: 1.5)
                     }
                 }
 
@@ -282,12 +374,12 @@ struct AtlasHomeView: View {
                 }
             }
             .mapStyle(.hybrid(elevation: .realistic))
-            .mapControls {
-                MapCompass()
-                MapScaleView()
-            }
-            .onMapCameraChange(frequency: .onEnd) { context in
+            .mapControls {}
+            .onMapCameraChange(frequency: .continuous) { context in
                 visibleRegion = context.region
+                mapHeading = context.camera.heading
+                mapPitch = CGFloat(context.camera.pitch)
+                lastSatelliteCameraDistance = context.camera.distance
             }
         }
     }
@@ -301,50 +393,76 @@ struct AtlasHomeView: View {
                     .font(.atlasDisplay)
                     .foregroundStyle(Color.atlasInk)
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(atlas.downloadedRegions.isEmpty ? Color.secondary : Color.atlasMoss)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text("Offline atlas")
-                        .font(.badge)
-                        .foregroundStyle(.secondary)
-                    Text("\(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
-                        .font(.figure)
-                        .foregroundStyle(.secondary)
+                    if networkMonitor.isOffline {
+                        Circle()
+                            .fill(atlas.downloadedRegions.isEmpty ? Color.atlasAmber : Color.atlasMoss)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text("Offline")
+                            .font(.badge)
+                            .foregroundStyle(Color.atlasInk)
+                        Text(activeOfflineRegion?.name ?? "\(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
+                            .font(.figure)
+                            .foregroundStyle(.secondary)
+                            .truncationMode(.tail)
+                    } else {
+                        Circle()
+                            .fill(atlas.downloadedRegions.isEmpty ? Color.secondary : Color.atlasMoss)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text("Offline atlas")
+                            .font(.badge)
+                            .foregroundStyle(.secondary)
+                        Text("\(atlas.downloadedRegions.count) region\(atlas.downloadedRegions.count == 1 ? "" : "s")")
+                            .font(.figure)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .lineLimit(1)
-                .fixedSize()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .floatingChrome(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("myatlas, Offline atlas, \(atlas.downloadedRegions.count) \(atlas.downloadedRegions.count == 1 ? "region" : "regions") ready")
+            .accessibilityLabel(topStatusAccessibilityLabel)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             HStack(spacing: 8) {
-                Button {
-                    if mapStyleOption == .standard {
-                        if let visibleRegion {
-                            cameraPosition = .region(visibleRegion)
+                Menu {
+                    Section("Vector maps (Offline)") {
+                        ForEach(AtlasMapStyle.allCases.filter(\.isVectorOfflineCapable)) { style in
+                            Button {
+                                selectMapStyle(style)
+                            } label: {
+                                Label(
+                                    style.displayName,
+                                    systemImage: style == selectedMapStyle ? "checkmark" : style.systemImage
+                                )
+                            }
                         }
-                        mapStyleOption = .hybrid
-                    } else {
-                        if let visibleRegion {
-                            cameraRequest = MapCameraRequest(region: visibleRegion, animated: false)
+                    }
+
+                    Section("Imagery") {
+                        Button {
+                            selectMapStyle(.satellite)
+                        } label: {
+                            Label(
+                                "Satellite (Online only)",
+                                systemImage: selectedMapStyle == .satellite ? "checkmark" : AtlasMapStyle.satellite.systemImage
+                            )
                         }
-                        mapStyleOption = .standard
                     }
                 } label: {
-                    Image(systemName: mapStyleOption == .standard ? "globe.europe.africa" : "map")
+                    Image(systemName: selectedMapStyle == .satellite ? "globe.europe.africa" : "map")
                         .font(.symbol)
                         .foregroundStyle(Color.atlasInk)
                         .frame(width: 44, height: 44)
-                        .floatingChrome(in: Circle())
+                        .floatingChrome(in: Circle(), interactive: true)
                 }
+                .plainMenuLabel()
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityLabel(mapStyleOption == .standard ? "Switch to satellite map" : "Switch to standard map")
+                .accessibilityLabel("Map style")
 
                 Button {
                     Task {
@@ -362,7 +480,7 @@ struct AtlasHomeView: View {
                         .font(.symbol)
                         .foregroundStyle(Color.atlasInk)
                         .frame(width: 44, height: 44)
-                        .floatingChrome(in: Circle())
+                        .floatingChrome(in: Circle(), interactive: true)
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .accessibilityLabel("Center map on my location")
@@ -370,16 +488,69 @@ struct AtlasHomeView: View {
                 Button {
                     isShowingRegionSheet = true
                 } label: {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.symbol)
-                        .foregroundStyle(Color.atlasInk)
-                        .frame(width: 44, height: 44)
-                        .floatingChrome(in: Circle())
+                    ZStack {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.symbol)
+                            .foregroundStyle(atlas.hasActiveDownloads ? Color.atlasClay : Color.atlasInk)
+                        if atlas.hasActiveDownloads {
+                            Circle()
+                                .trim(from: 0, to: activeDownloadAverageProgress)
+                                .stroke(Color.atlasClay, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                                .padding(3)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .floatingChrome(in: Circle(), interactive: true)
                 }
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .accessibilityLabel("Download map region")
+                .accessibilityLabel(atlas.hasActiveDownloads ? "Downloading map region" : "Download map region")
             }
+            .layoutPriority(1)
         }
+    }
+
+    private var topStatusAccessibilityLabel: String {
+        let regionSummary = "\(atlas.downloadedRegions.count) \(atlas.downloadedRegions.count == 1 ? "region" : "regions") ready"
+        if networkMonitor.isOffline {
+            if let activeOfflineRegion {
+                return "myatlas, Offline, \(activeOfflineRegion.name)"
+            }
+            return "myatlas, Offline, \(regionSummary)"
+        }
+        return "myatlas, Offline atlas, \(regionSummary)"
+    }
+
+    private var satelliteOfflineBanner: some View {
+        HStack(spacing: 12) {
+            Label("Satellite needs internet", systemImage: "wifi.slash")
+                .font(.badge)
+                .foregroundStyle(Color.atlasInk)
+            Spacer(minLength: 4)
+            Button("Use offline map") {
+                selectMapStyle(.auto)
+            }
+            .buttonStyle(.quiet)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .floatingChrome(in: Capsule())
+    }
+
+    private var noOfflineMapBanner: some View {
+        HStack(spacing: 12) {
+            Label("No offline map downloaded yet", systemImage: "arrow.down.circle")
+                .font(.badge)
+                .foregroundStyle(Color.atlasInk)
+            Spacer(minLength: 4)
+            Button("Offline maps") {
+                isShowingRegionSheet = true
+            }
+            .buttonStyle(.quiet)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .floatingChrome(in: Capsule())
     }
 
     private var categoryFilterStrip: some View {
@@ -461,7 +632,7 @@ struct AtlasHomeView: View {
                 }
             }
 
-            Text("\(DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters)) · \(locationService.recordedPoints.count) GPS point\(locationService.recordedPoints.count == 1 ? "" : "s")")
+            Text(liveRecordingStatsLine)
                 .font(.figure)
                 .foregroundStyle(.secondary)
 
@@ -486,15 +657,34 @@ struct AtlasHomeView: View {
         .cardSurface(cornerRadius: 20)
     }
 
+    private var liveRecordingStatsLine: String {
+        var parts = [
+            DistanceFormatting.string(forMeters: locationService.recordedDistanceMeters)
+        ]
+        if locationService.recordedDistanceMeters >= 50 && locationService.elapsedRecordingSeconds >= 10 {
+            let pace = locationService.elapsedRecordingSeconds / (locationService.recordedDistanceMeters / 1000.0)
+            parts.append(DistanceFormatting.paceString(secondsPerKm: pace))
+        }
+        parts.append("\(locationService.recordedPoints.count) GPS point\(locationService.recordedPoints.count == 1 ? "" : "s")")
+        return parts.joined(separator: " · ")
+    }
+
     private var recordingStatus: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(locationService.isRoutePaused ? Color.secondary : Color.atlasClay)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            Text(locationService.isRoutePaused ? "Walk paused" : "Recording walk")
-                .font(.rowTitle)
-                .foregroundStyle(Color.atlasInk)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(locationService.isRoutePaused ? Color.secondary : Color.atlasClay)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(locationService.isRoutePaused ? "Walk paused" : "Recording walk")
+                    .font(.rowTitle)
+                    .foregroundStyle(Color.atlasInk)
+            }
+            if locationService.isBackgroundTrackingActive && !locationService.isRoutePaused {
+                Text("Continues in background")
+                    .font(.note)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -516,6 +706,19 @@ struct AtlasHomeView: View {
             Label(locationService.isRoutePaused ? "Resume" : "Pause", systemImage: locationService.isRoutePaused ? "play" : "pause")
         }
         .buttonStyle(.quiet)
+
+        Button {
+            followUserWhileWalking.toggle()
+            if followUserWhileWalking, let coord = locationService.currentCoordinate {
+                recenterOnWalkingCoordinate(coord)
+            }
+        } label: {
+            Label("Follow", systemImage: followUserWhileWalking ? "location.fill" : "location")
+                .foregroundStyle(followUserWhileWalking ? Color.atlasClay : Color.atlasInk)
+        }
+        .buttonStyle(.quiet)
+        .accessibilityLabel(followUserWhileWalking ? "Stop following walk" : "Follow walk")
+        .accessibilityAddTraits(followUserWhileWalking ? [.isSelected] : [])
 
         Button {
             placeCoordinateForSheet = locationService.currentCoordinate
@@ -671,6 +874,59 @@ struct AtlasHomeView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Focused Route Preview
+
+    private func focusedRouteCard(_ route: TravelRoute) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(systemImage: "figure.walk")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(route.title)
+                        .font(.rowTitle)
+                        .foregroundStyle(Color.atlasInk)
+                    Text(focusedRouteMetricsLine(for: route))
+                        .font(.figure)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    focusedRoute = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.symbol)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close route preview")
+            }
+
+            if let note = route.note, !note.isEmpty {
+                Text(note)
+                    .font(.rowSubtitle)
+                    .foregroundStyle(Color.atlasInk)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            }
+        }
+        .padding(12)
+        .cardSurface(cornerRadius: 20)
+    }
+
+    private func focusedRouteMetricsLine(for route: TravelRoute) -> String {
+        var parts = [
+            DistanceFormatting.string(forMeters: route.totalDistanceMeters),
+            VoiceRecorderService.formattedDuration(route.duration)
+        ]
+        if let pace = route.averagePaceSecondsPerKm {
+            parts.append(DistanceFormatting.paceString(secondsPerKm: pace))
+        }
+        if route.elevationGainMeters >= 5 {
+            parts.append(DistanceFormatting.elevationString(meters: route.elevationGainMeters))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: - Bottom Deck
 
     /// Explore, Walk and Save place. One row when it fits; at large text sizes Save place
@@ -720,7 +976,7 @@ struct AtlasHomeView: View {
             .foregroundStyle(Color.atlasInk)
             .padding(.horizontal, 16)
             .frame(minHeight: 40)
-            .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: true)
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
@@ -745,7 +1001,7 @@ struct AtlasHomeView: View {
                 .foregroundStyle(Color.atlasInk)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 40)
-                .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .floatingChrome(in: RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: true)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
@@ -822,7 +1078,8 @@ struct AtlasHomeView: View {
                                 to: MKCoordinateRegion(
                                     center: CLLocationCoordinate2D(latitude: bounds.centerLatitude, longitude: bounds.centerLongitude),
                                     span: MKCoordinateSpan(latitudeDelta: bounds.latitudeDelta, longitudeDelta: bounds.longitudeDelta)
-                                )
+                                ),
+                                edgePadding: Self.overlayEdgePadding
                             )
                         }
                     }
@@ -872,9 +1129,86 @@ struct AtlasHomeView: View {
 
     // MARK: - Camera Helpers
 
-    private func moveCamera(to region: MKCoordinateRegion, animated: Bool = true) {
+    private func selectMapStyle(_ newStyle: AtlasMapStyle) {
+        let previousStyle = selectedMapStyle
+        guard previousStyle != newStyle else { return }
+        if newStyle == .satellite {
+            if let visibleRegion {
+                cameraPosition = .region(visibleRegion)
+            }
+            mapHeading = 0
+            mapPitch = 0
+            mapLoadError = nil
+        } else if previousStyle == .satellite {
+            if let visibleRegion {
+                cameraRequest = MapCameraRequest(region: visibleRegion, animated: false)
+            }
+            mapHeading = 0
+            mapPitch = 0
+        }
+        selectedMapStyleRaw = newStyle.rawValue
+    }
+
+    private func resetCompass() {
+        resetCompassToken = UUID()
+        if reduceMotion {
+            mapHeading = 0
+            mapPitch = 0
+        }
+        if selectedMapStyle == .satellite {
+            let center = visibleRegion?.center
+                ?? CLLocationCoordinate2D(latitude: cameraRequest.centerLatitude, longitude: cameraRequest.centerLongitude)
+            let camera = MapCamera(
+                centerCoordinate: center,
+                distance: max(200, lastSatelliteCameraDistance),
+                heading: 0,
+                pitch: 0
+            )
+            if reduceMotion {
+                cameraPosition = .camera(camera)
+            } else {
+                withAnimation(.smooth(duration: 0.3)) {
+                    cameraPosition = .camera(camera)
+                }
+            }
+        }
+    }
+
+    private static func polygonCoordinates(for bounds: RegionBounds) -> [CLLocationCoordinate2D] {
+        let halfLat = abs(bounds.latitudeDelta) / 2.0
+        let halfLon = abs(bounds.longitudeDelta) / 2.0
+        let south = max(-85.0, bounds.centerLatitude - halfLat)
+        let north = min(85.0, bounds.centerLatitude + halfLat)
+        let west = max(-180.0, bounds.centerLongitude - halfLon)
+        let east = min(180.0, bounds.centerLongitude + halfLon)
+        return [
+            CLLocationCoordinate2D(latitude: south, longitude: west),
+            CLLocationCoordinate2D(latitude: north, longitude: west),
+            CLLocationCoordinate2D(latitude: north, longitude: east),
+            CLLocationCoordinate2D(latitude: south, longitude: east)
+        ]
+    }
+
+    private func recenterOnWalkingCoordinate(_ coord: Coordinate) {
+        let currentSpan = visibleRegion?.span
+        let latDelta = currentSpan.map { min(max($0.latitudeDelta, 0.002), 0.05) } ?? 0.008
+        let lonDelta = currentSpan.map { min(max($0.longitudeDelta, 0.002), 0.05) } ?? 0.008
+        moveCamera(
+            to: MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude),
+                span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
+            ),
+            animated: true
+        )
+    }
+
+    private func moveCamera(
+        to region: MKCoordinateRegion,
+        animated: Bool = true,
+        edgePadding: UIEdgeInsets = .zero
+    ) {
         let shouldAnimate = animated && !reduceMotion
-        cameraRequest = MapCameraRequest(region: region, animated: shouldAnimate)
+        cameraRequest = MapCameraRequest(region: region, animated: shouldAnimate, edgePadding: edgePadding)
         if !shouldAnimate {
             cameraPosition = .region(region)
         } else {
@@ -912,7 +1246,10 @@ struct AtlasHomeView: View {
             latitudeDelta: max(0.015, (maxLat - minLat) * 1.4),
             longitudeDelta: max(0.015, (maxLon - minLon) * 1.4)
         )
-        moveCamera(to: MKCoordinateRegion(center: center, span: span))
+        moveCamera(
+            to: MKCoordinateRegion(center: center, span: span),
+            edgePadding: Self.overlayEdgePadding
+        )
     }
 }
 
@@ -946,6 +1283,7 @@ private struct PlaceMapPin: View {
 /// so the two lists share one leading edge.
 private struct CompactRegionRow: View {
     @EnvironmentObject private var atlas: AtlasViewModel
+    @EnvironmentObject private var networkMonitor: NetworkMonitor
     let region: AtlasRegion
     let onTap: () -> Void
 
@@ -983,12 +1321,14 @@ private struct CompactRegionRow: View {
                     atlas.download(region: region)
                 }
                 .buttonStyle(.quiet)
+                .disabled(networkMonitor.isOffline)
                 .accessibilityLabel("Download \(region.name)")
             } else if case .failed = region.downloadState {
                 Button("Retry") {
                     atlas.download(region: region)
                 }
                 .buttonStyle(.quiet)
+                .disabled(networkMonitor.isOffline)
                 .accessibilityLabel("Retry \(region.name) download")
             }
         }
@@ -1010,11 +1350,26 @@ private struct CompactRegionRow: View {
 
     private var stateLabel: String {
         switch region.downloadState {
-        case .available: "About \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
-        case .downloading(let progress): "\(Int(progress * 100))%"
+        case .available:
+            return "About \(region.mapPackageSize.formatted(.byteCount(style: .file)))"
+        case .downloading(let progress):
+            if let detail = atlas.activeDownloadProgress[region.id] {
+                return "\(Int(detail.fraction * 100))% · \(detail.completedBytes.formatted(.byteCount(style: .file)))"
+            }
+            return "\(Int(progress * 100))%"
         case .downloaded:
-            atlas.downloadedBytes(for: region).map { "Offline · \($0.formatted(.byteCount(style: .file)))" } ?? "Ready offline"
-        case .failed: "Download failed"
+            var parts: [String] = []
+            if let bytes = atlas.downloadedBytes(for: region) {
+                parts.append("Offline · \(bytes.formatted(.byteCount(style: .file)))")
+            } else {
+                parts.append("Ready offline")
+            }
+            if let tiles = atlas.downloadedTiles(for: region), tiles > 0 {
+                parts.append("\(tiles.formatted()) tiles")
+            }
+            return parts.joined(separator: " · ")
+        case .failed:
+            return "Download failed"
         }
     }
 }
@@ -1091,7 +1446,7 @@ private struct FinishRouteSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Summary") {
+                Section {
                     LabeledContent("Distance") {
                         Text(DistanceFormatting.string(forMeters: distanceMeters)).font(.figure)
                     }
@@ -1100,6 +1455,12 @@ private struct FinishRouteSheet: View {
                     }
                     LabeledContent("GPS points") {
                         Text("\(pointCount)").font(.figure)
+                    }
+                } header: {
+                    Text("Summary")
+                } footer: {
+                    if pointCount == 0 {
+                        Text("At least one GPS point is needed to save a walk.")
                     }
                 }
                 Section("Details") {
@@ -1121,6 +1482,7 @@ private struct FinishRouteSheet: View {
                         onSave(title, note)
                         dismiss()
                     }
+                    .disabled(pointCount == 0)
                 }
             }
         }
@@ -1129,6 +1491,7 @@ private struct FinishRouteSheet: View {
 
 struct RegionDownloadSheet: View {
     @EnvironmentObject private var atlas: AtlasViewModel
+    @EnvironmentObject private var networkMonitor: NetworkMonitor
     @Environment(\.dismiss) private var dismiss
 
     let currentViewport: MKCoordinateRegion?
@@ -1170,6 +1533,17 @@ struct RegionDownloadSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if networkMonitor.isOffline {
+                    Section {
+                        Label(
+                            "Offline — connect to download new map regions",
+                            systemImage: "wifi.slash"
+                        )
+                        .font(.rowSubtitle)
+                        .foregroundStyle(Color.atlasInk)
+                    }
+                }
+
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -1195,7 +1569,7 @@ struct RegionDownloadSheet: View {
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
 
-                Section("Regions (\(catalogItems.count))") {
+                Section {
                     ForEach(catalogItems) { region in
                         AdaptiveStack(spacing: 12) {
                             Button {
@@ -1218,33 +1592,39 @@ struct RegionDownloadSheet: View {
                             regionAction(for: region)
                         }
                     }
+                } header: {
+                    Text("Regions (\(catalogItems.count))")
+                } footer: {
+                    if currentViewport == nil {
+                        Text(atlas.mapConfiguration.attributionText)
+                    }
                 }
 
-                Section {
-                    TextField("Area name, like Karaköy – Bebek", text: $customName)
-                    if let customViewportEstimateText {
-                        Text(customViewportEstimateText)
-                            .font(.note)
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Download this map area") {
-                        let bounds = currentViewport.map {
-                            RegionBounds(
-                                centerLatitude: $0.center.latitude,
-                                centerLongitude: $0.center.longitude,
-                                latitudeDelta: $0.span.latitudeDelta,
-                                longitudeDelta: $0.span.longitudeDelta
-                            )
+                if let currentViewport {
+                    Section {
+                        TextField("Area name, like Karaköy – Bebek", text: $customName)
+                        if let customViewportEstimateText {
+                            Text(customViewportEstimateText)
+                                .font(.note)
+                                .foregroundStyle(.secondary)
                         }
-                        atlas.addCustomRegion(name: customName, bounds: bounds)
-                        customName = ""
-                        dismiss()
+                        Button("Download this map area") {
+                            let bounds = RegionBounds(
+                                centerLatitude: currentViewport.center.latitude,
+                                centerLongitude: currentViewport.center.longitude,
+                                latitudeDelta: currentViewport.span.latitudeDelta,
+                                longitudeDelta: currentViewport.span.longitudeDelta
+                            )
+                            atlas.addCustomRegion(name: customName, bounds: bounds)
+                            customName = ""
+                            dismiss()
+                        }
+                        .disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || networkMonitor.isOffline)
+                    } header: {
+                        Text("Custom area")
+                    } footer: {
+                        Text(atlas.mapConfiguration.attributionText)
                     }
-                    .disabled(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text("Custom area")
-                } footer: {
-                    Text(atlas.mapConfiguration.attributionText)
                 }
             }
             .textCase(nil)
@@ -1260,10 +1640,26 @@ struct RegionDownloadSheet: View {
     }
 
     private func regionDetailSubtitle(_ region: AtlasRegion) -> String {
-        if case .downloaded = region.downloadState, let actualBytes = atlas.downloadedBytes(for: region) {
-            return "\(region.catalogGroup) · \(actualBytes.formatted(.byteCount(style: .file))) on disk"
+        switch region.downloadState {
+        case .downloading(let progress):
+            if let detail = atlas.activeDownloadProgress[region.id] {
+                return "\(region.catalogGroup) · \(Int(detail.fraction * 100))% · \(detail.completedTiles.formatted()) tiles · \(detail.completedBytes.formatted(.byteCount(style: .file)))"
+            }
+            return "\(region.catalogGroup) · \(Int(progress * 100))%"
+        case .downloaded:
+            var parts = [region.catalogGroup]
+            if let actualBytes = atlas.downloadedBytes(for: region) {
+                parts.append("\(actualBytes.formatted(.byteCount(style: .file))) on disk")
+            } else {
+                parts.append("~\(region.mapPackageSize.formatted(.byteCount(style: .file)))")
+            }
+            if let tiles = atlas.downloadedTiles(for: region), tiles > 0 {
+                parts.append("\(tiles.formatted()) tiles")
+            }
+            return parts.joined(separator: " · ")
+        case .available, .failed:
+            return "\(region.catalogGroup) · ~\(region.mapPackageSize.formatted(.byteCount(style: .file)))"
         }
-        return "\(region.catalogGroup) · ~\(region.mapPackageSize.formatted(.byteCount(style: .file)))"
     }
 
     @ViewBuilder
@@ -1274,6 +1670,7 @@ struct RegionDownloadSheet: View {
                 atlas.download(region: region)
             }
             .buttonStyle(.quiet)
+            .disabled(networkMonitor.isOffline)
             .accessibilityLabel("Download \(region.name)")
         case .downloading(let progress):
             HStack(spacing: 8) {
@@ -1293,7 +1690,9 @@ struct RegionDownloadSheet: View {
                 atlas.download(region: region)
             }
             .buttonStyle(.quiet)
+            .disabled(networkMonitor.isOffline)
             .accessibilityLabel("Retry \(region.name) download")
         }
     }
 }
+#endif

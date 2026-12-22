@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import Foundation
 
@@ -21,6 +22,7 @@ final class VoiceRecorderService: NSObject, ObservableObject {
     }
 
     @Published private(set) var isRecording = false
+    @Published private(set) var isRecordingPaused = false
     @Published private(set) var recordingDuration: TimeInterval = 0
     @Published private(set) var meterSamples: [Float] = []
 
@@ -101,6 +103,7 @@ final class VoiceRecorderService: NSObject, ObservableObject {
             recorder = newRecorder
             recordingURL = tempURL
             isRecording = true
+            isRecordingPaused = false
             recordingDuration = 0
             meterSamples = []
             startMeterLoop()
@@ -119,6 +122,7 @@ final class VoiceRecorderService: NSObject, ObservableObject {
 
         guard let recorder, let url = recordingURL else {
             isRecording = false
+            isRecordingPaused = false
             return nil
         }
 
@@ -127,6 +131,7 @@ final class VoiceRecorderService: NSObject, ObservableObject {
         self.recorder = nil
         self.recordingURL = nil
         isRecording = false
+        isRecordingPaused = false
         deactivateAudioSessionIfNeeded()
 
         guard duration >= 0.3, FileManager.default.fileExists(atPath: url.path) else {
@@ -146,9 +151,26 @@ final class VoiceRecorderService: NSObject, ObservableObject {
         }
         recordingURL = nil
         isRecording = false
+        isRecordingPaused = false
         recordingDuration = 0
         meterSamples = []
         deactivateAudioSessionIfNeeded()
+    }
+
+    func resumeRecording() {
+        guard isRecording, isRecordingPaused, let recorder else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            isAudioSessionActive = true
+            guard recorder.record() else {
+                throw VoiceError.recorderFailed
+            }
+            isRecordingPaused = false
+            errorMessage = nil
+            startMeterLoop()
+        } catch {
+            errorMessage = VoiceError.recorderFailed.localizedDescription
+        }
     }
 
     // MARK: - Playback
@@ -214,6 +236,13 @@ final class VoiceRecorderService: NSObject, ObservableObject {
         } catch {
             errorMessage = VoiceError.playbackFailed.localizedDescription
         }
+    }
+
+    func seek(to time: TimeInterval) {
+        guard let player else { return }
+        let clamped = min(max(0, time), max(playbackDuration, player.duration))
+        player.currentTime = clamped
+        playbackCurrentTime = clamped
     }
 
     func stopPlayback() {
@@ -283,9 +312,12 @@ final class VoiceRecorderService: NSObject, ObservableObject {
                 if self.isPlaying {
                     self.pausePlayback()
                 }
-                if self.isRecording {
-                    self.errorMessage = "Recording paused due to an audio interruption."
-                    self.cancelRecording()
+                if self.isRecording && !self.isRecordingPaused {
+                    self.recorder?.pause()
+                    self.meterTask?.cancel()
+                    self.meterTask = nil
+                    self.isRecordingPaused = true
+                    self.errorMessage = "Recording paused due to an audio interruption. Tap Resume or Stop and save."
                 }
             }
         }
@@ -334,3 +366,4 @@ extension VoiceRecorderService: AVAudioPlayerDelegate {
         }
     }
 }
+#endif
