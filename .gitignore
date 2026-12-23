@@ -14,3 +14,17 @@ Packages/
 myatlas/Resources/MapTiles/
 myatlas/Resources/UserMedia/
 *.xcworkspace/xcuserdata/
+
+# Test results and build logs
+*.xcresult
+*.log
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Local secrets and config
+.env
+*.local.xcconfig
+.claude/settings.local.json
