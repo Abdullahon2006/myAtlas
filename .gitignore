@@ -28,3 +28,9 @@ myatlas/Resources/UserMedia/
 .env
 *.local.xcconfig
 .claude/settings.local.json
+
+# Remotion video build caches and dependencies
+video/node_modules/
+video/.remotion/
+video/out/
+video/public/screenshots/

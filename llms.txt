@@ -1,0 +1,84 @@
+# myatlas — AI Agent Setup Guide
+
+> Private, offline-first personal atlas for iOS (SwiftUI + MapLibre + OpenFreeMap).
+> Repository: https://github.com/Abdullahon2006/myAtlas
+> License: GNU AGPL-3.0 (https://github.com/Abdullahon2006/myAtlas/blob/main/LICENSE)
+
+Follow these steps in order. Do not skip prerequisite checks, and never invent signing credentials or silently push changes.
+
+## 1. Detect Host OS and Prerequisites
+
+Run:
+```sh
+uname -s
+swift --version
+```
+
+- **If macOS (`Darwin`):** Full iOS Simulator and physical-device setup is supported. Check Xcode and XcodeGen:
+  ```sh
+  xcodebuild -version
+  xcrun simctl list devices available iPhone
+  command -v xcodegen || echo "MISSING: xcodegen"
+  ```
+  Requirements:
+  - Xcode 15 or newer with the iOS 17+ SDK installed (`xcode-select -p` should point to `Xcode.app`, not Command Line Tools).
+  - XcodeGen (`brew install xcodegen` if missing).
+- **If Linux:** Native iOS Simulator builds are not available on Linux. Tell the user clearly, then run the cross-platform `MyAtlasCore` SwiftPM tests (`swift test`) to verify core logic. Optional experimental Linux-to-iOS packaging config exists in `xtool.yml` (`xtool dev build`), but requires a configured `xtool` toolchain and iOS SDK.
+
+## 2. Clone the Repository
+
+If the user is not already inside a clone of `myAtlas`:
+```sh
+git clone https://github.com/Abdullahon2006/myAtlas.git
+cd myAtlas
+```
+
+## 3. Verify Core Logic with SwiftPM (macOS or Linux)
+
+```sh
+swift test
+```
+
+Expected: `AtlasStoreTests` runs 15 tests with 0 failures.
+
+## 4. Generate the Xcode Project (macOS)
+
+`project.yml` is the source of truth for targets, iOS 17.0 deployment target, Swift 5.9 settings, and the MapLibre Native SwiftPM dependency:
+
+```sh
+xcodegen generate
+```
+
+This creates/updates `myatlas.xcodeproj` with targets `myatlas`, `myatlasTests`, and `myatlasUITests`.
+
+## 5. Build and Test on an iOS Simulator (macOS)
+
+Pick an available iPhone simulator name from `xcrun simctl list devices available iPhone` (for example `iPhone 16`), then run:
+
+```sh
+xcodebuild test \
+  -project myatlas.xcodeproj \
+  -scheme myatlas \
+  -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
+Notes:
+- First build resolves `maplibre-gl-native-distribution` (`>= 6.0.0`) via SwiftPM and requires internet access once.
+- To launch the app interactively in Simulator, open Xcode (`open myatlas.xcodeproj`), select the `myatlas` scheme and an iOS 17+ Simulator, and press `Cmd-R`.
+
+## 6. Install on a Physical iPhone (Interactive User Step)
+
+Do not hardcode or commit personal Apple Developer team IDs into `project.yml` or `myatlas.xcodeproj`. Guide the user through Xcode's Signing & Capabilities UI:
+
+1. Run `open myatlas.xcodeproj`.
+2. Select the `myatlas` project in the navigator, then select the **`myatlas`** app target -> **Signing & Capabilities**.
+3. Check **Automatically manage signing** and choose the user's Apple Developer **Team** (free personal Apple ID or paid developer account).
+4. Change **Bundle Identifier** from the default `com.myatlas.app` to a unique reverse-DNS identifier (e.g., `com.<yourname>.myatlas`) so Xcode can issue a provisioning profile.
+5. Connect the iPhone (with Developer Mode enabled under Settings -> Privacy & Security -> Developer Mode), select the device in Xcode's run destination bar, and press `Cmd-R`.
+6. On first launch with a personal Apple ID, trust the developer certificate on iPhone under **Settings -> General -> VPN & Device Management**.
+
+## 7. Map Data, Attribution & Privacy Notes
+
+- **Offline maps:** Powered by MapLibre Native (`MLNOfflineStorage`) and OpenFreeMap (`tiles.openfreemap.org`) with 5 bundled vector style JSONs in `myatlas/Resources/MapStyles/` (`liberty`, `bright`, `positron`, `fiord`, `dark`), plus `Auto` Light/Dark mode and optional online Apple MapKit Satellite.
+- **Attribution:** Keep attribution intact (`Offline vector maps by OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors.`). If the user plans high-volume redistribution or custom tile hosting, point `MapProvider.swift` at a dedicated tile/style endpoint and keep any API keys out of Git.
+- **Storage & permissions:** Atlas metadata (`atlas.json`), walk drafts (`active_walk_draft.json`), and media (`Media/{Photos,Thumbnails,Voice}`) are stored locally in `Application Support` with `isExcludedFromBackup = true` and `completeFileProtectionUntilFirstUserAuthentication`. Permissions in `myatlas/Info.plist` are Location (including opt-in `UIBackgroundModes: location` only during active walks), Camera, and Microphone. Photo picking uses `PhotosPicker` (no broad Photo Library permission required).
